@@ -1,0 +1,16 @@
+import type { Config } from "../shared/types";
+
+export function nextRun(
+  config: Config,
+  command: "start" | "retry" | "new",
+): Config {
+  // randomUUID is unavailable on non-secure LAN preview origins.
+  const runId =
+    crypto.randomUUID?.() ??
+    crypto.getRandomValues(new Uint32Array(4)).join("-");
+  const seed =
+    command === "new"
+      ? (config.seed + 1 + Math.floor(Math.random() * 2147483646)) >>> 0
+      : config.seed;
+  return { ...config, runId, seed };
+}

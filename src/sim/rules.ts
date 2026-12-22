@@ -135,8 +135,20 @@ export function interact(
       alert(state, "spotted", view.tip);
       break;
     }
-    default:
-      return reject(state, "There is no interaction available here yet.");
+    case "appa":
+      alert(
+        state,
+        "deal",
+        "Appa • Walk, da. Running around like that makes me suspicious.",
+      );
+      break;
+    case "chithi":
+      alert(
+        state,
+        "deal",
+        "Chithi • Going out? Wash your lunchbox and ask Amma first.",
+      );
+      break;
   }
   return false;
 }

@@ -57,6 +57,8 @@ function img(src: string, alt: string, className = ""): HTMLImageElement {
 }
 
 function detectSpeaker(view: View): RecognizedActorId | null {
+  if (view.choices.some(c => c.id === "promise")) return "amma";
+  if (view.choices.some(c => c.id === "hire")) return "sibling";
   const text = `${view.prompt} ${view.choices.map((c) => c.label).join(" ")}`.toLowerCase();
   // Check sibling/mercenary cues FIRST so "₹50, or I tell Amma." never resolves to Amma!
   if (
@@ -100,7 +102,7 @@ function parsePromptParts(raw: string): { key: string | null; main: string; sub:
 
 function makeStartConfig(): Config {
   const hasDemo =
-    typeof window !== "undefined" &&
+    import.meta.env.DEV &&
     new URLSearchParams(window.location.search).has("demo");
   return {
     ...weekend,
@@ -431,7 +433,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     titleLayer.hidden = false;
     titleLayer.replaceChildren();
 
-    // Let P1's live Gen 5 DS apartment gently shine through on the right side!
+
     const scrim = el("div", "pd-title-sunbeam");
     titleLayer.style.background = "transparent";
 
@@ -613,6 +615,8 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       if (seenAlerts.has(alert.id)) continue;
       seenAlerts.add(alert.id);
 
+      // A quick turn at the edge of a cone can repeat the same warning.
+      if (alert.cue === "spotted" && activeToasts.some(t => t.text === alert.text && t.expiresAt > performance.now())) continue;
       audio.processAlertCue(view.runId, alert.id, alert.cue);
 
       if (alert.cue === "step" && !alert.text) continue;
@@ -718,6 +722,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
 
     hudLayer.hidden = false;
     hudLayer.setAttribute("data-band", band);
+    hudLayer.inert = currentPaused || view.phase === "choice";
     hudLayer.setAttribute("data-choice-open", String(view.phase === "choice"));
 
     objectiveText.textContent = view.objective || "Reach the apartment gate before 5:45 PM";
@@ -861,17 +866,21 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     const activeModal: MenuModal | "pause" = showPause ? "pause" : menuModal;
 
     if (activeModal === "none") {
+      if (document.activeElement instanceof HTMLElement && modalLayer.contains(document.activeElement)) document.activeElement.blur();
       modalLayer.hidden = true;
+      titleLayer.inert = false;
+      hudLayer.inert = currentView?.phase === "choice";
       lastModalStamp = "";
       return;
     }
 
     const prefs = audio.getPreferences();
-    const stamp = JSON.stringify([activeModal, prefs, reducedMotion]);
+    const stamp = JSON.stringify([activeModal, prefs.muted, reducedMotion]);
     if (stamp === lastModalStamp && !modalLayer.hidden) return;
     lastModalStamp = stamp;
 
     modalLayer.hidden = false;
+    titleLayer.inert = hudLayer.inert = true;
     modalLayer.replaceChildren();
 
     const panel = el("div", "pd-modal-panel");
@@ -904,7 +913,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     if (activeModal === "controls" || activeModal === "pause") {
       const grid = el("div", "pd-controls-grid");
       for (const [k, d] of [
-        ["WASD / Arrows", "Move across the apartment"],
+        ["WASD / Arrows", "Move along tile edges • W ↗ A ↖ S ↙ D ↘"],
         ["Shift", "Run (louder footsteps)"],
         ["C", "Crouch (quiet + hide behind sofa)"],
         ["E", "Interact with nearby item / family"],
@@ -996,6 +1005,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     }
 
     modalLayer.append(panel);
+    closeBtn.focus({ preventScroll: true });
   }
 
   function renderResult(view: View): void {
@@ -1034,6 +1044,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     lastResultStamp = stamp;
 
     resultLayer.hidden = false;
+    const focusedAction = resultLayer.contains(document.activeElement) ? document.activeElement?.textContent : null;
     resultLayer.replaceChildren();
 
     const dossier = el("div", `pd-result-dossier ${treatment.themeClass}`);
@@ -1110,6 +1121,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     actions.append(retryBtn, newBtn);
     dossier.append(actions);
     resultLayer.append(dossier);
+    if (focusedAction) (focusedAction === newBtn.textContent ? newBtn : retryBtn).focus();
   }
 
   // P3 Keyboard Ownership: ONLY dialogue choices 1–3, plus title-menu navigation when view === null
@@ -1118,12 +1130,12 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
 
     // Opening story sequence Enter/Space skip
     if (openingActive && (e.key === "Enter" || e.key === " ")) {
-      if (!(e.target instanceof HTMLButtonElement)) {
-        e.preventDefault();
-        commitStartFromOpening();
-      }
+      e.preventDefault();
+      commitStartFromOpening();
       return;
     }
+
+    if (openingActive) return;
 
     // Main menu navigation (only when view === null)
     if (!currentView) {
@@ -1136,7 +1148,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
         }
         return;
       }
-      if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
+      if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement && titleLayer.contains(e.target))) {
         e.preventDefault();
         if (menuSelectionIndex === 0) {
           startRunFlow();

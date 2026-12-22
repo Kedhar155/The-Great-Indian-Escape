@@ -1,25 +1,19 @@
-# Permission Denied — Demo Script & Submission Copy
+# 80-second demo • Weekend on Medium
 
-**Target duration:** 60–80 seconds  
-**Build:** `feat/interface` (Weekend / Medium, `?demo` fixture labelled for forced betrayal beat)
+Use production preview with audio on. Record two attempts and cut between them. Use the countdown for timing. Dialogue freezes the clock.
 
-## Two-Sentence Devpost Description
-> Balancing my social life with family expectations and chores turns a simple outing into a negotiation. In Permission Denied, players navigate a crowded Indian household, manage suspicion and earn trust by keeping promises so the next outing gets easier.
+| Time | Action |
+| --- | --- |
+| 0–10 s | Show the title, Arjun’s messages, 12% battery and the pyjamas. Enter the bedroom. |
+| 10–23 s | Take the lunchbox. Reach the sibling in the guest room. **Wait until 02:51 before pressing E** and choose the ₹30 offer. Show cash falling to ₹40. |
+| 23–32 s | Stay nearby until the first ordinary visit around 02:45. Show Chithi’s ₹100 offer and the contract stamp. |
+| 32–45 s | Cut to the hall attempt. Take the slippers, walk into the steel tumbler and show Appa turning, the red ring and the suspicion jump. |
+| 45–63 s | Return to the kitchen attempt. Switch on the mixer, approach the sink from the front, wash, show trust 60 and ask Amma. Choose cricket and a 7 PM return. |
+| 63–75 s | Follow the kitchen doorway to the entry. Press E at the gate. Hold on The Responsible Child until Arjun texts. |
+| 75–80 s | Press R and show the restored clock, ₹70 and empty suspicion meter. |
 
-## 80-Second Shot List
-| Time | Beat | On-Screen Action | Audio / Gag |
-|---|---|---|---|
-| 0–15s | Hook | Title screen over live DS Gen 5 2.5D Tamil apartment → press **Play** → Arjun’s 5:30 PM phone chat (`12% battery`) | Phone buzz + Mohanam pluck |
-| 15–30s | Contract | Walk Bedroom → pick up lunchbox (`E`) → enter Guest Room → negotiate with **Younger Sibling** (`[1] Counter with ₹30`) | Cash flick + coin chime, `₹70 → ₹40` delta flash |
-| 30–45s | Betrayal & Tumbler | Chithi enters with ₹100 buyout (**CONTRACT TERMINATED** void stamp) → clip steel tumbler in Hall (**ACOUSTIC INCIDENT DETECTED**) | Comedic silence + betrayal sting + modal steel tumbler clatter |
-| 45–65s | Recovery & Diplomacy | Kitchen sink wash (`+20 trust`, `-15 suspicion`) → ask **Amma** → promise 7 PM return (**PERMISSION GRANTED**) | Warm Carnatic resolution + teal stamp |
-| 65–80s | Exit & Punchline | Walk to wrought-iron apartment gate (`E`) → **THE RESPONSIBLE CHILD** → beat 2 Arjun text: *“Bro sorry da, plan cancelled. Tomorrow?”* | Victory fanfare → phone buzz punchline |
+For a repeatable capture, follow the production paths in tests/world/browser.mjs. Avoid idling for 12 seconds before hiring or the chore reminder may take the first event slot. No debug keys or provider calls are needed.
 
-## Controls
-- **WASD / Arrow Keys**: Move
-- **Shift**: Run (louder footsteps)
-- **C**: Crouch (quieter + hide behind sofa)
-- **E**: Interact with nearby item / family / gate
-- **1 / 2 / 3**: Select dialogue choice
-- **Esc**: Pause / Resume
-- **R**: Retry from results screen
+## Two-sentence submission copy
+
+You told your friends you were two minutes away, but you’re still in your pyjamas with a dirty lunchbox. Sneak through a Tamil apartment, bribe your sibling or win Amma’s permission before a steel tumbler gives you away.

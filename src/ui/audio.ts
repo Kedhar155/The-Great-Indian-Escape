@@ -494,6 +494,8 @@ export class GameAudioManager {
 
       osc.connect(gain);
       gain.connect(dest);
+      this.activeOneShots.add(osc);
+      osc.onended = () => { this.activeOneShots.delete(osc); osc.disconnect(); gain.disconnect(); };
       osc.start(startTime);
       osc.stop(startTime + duration + 0.02);
     } catch {
@@ -516,6 +518,8 @@ export class GameAudioManager {
 
       osc.connect(gain);
       gain.connect(dest);
+      this.activeOneShots.add(osc);
+      osc.onended = () => { this.activeOneShots.delete(osc); osc.disconnect(); gain.disconnect(); };
       osc.start(startTime);
       osc.stop(startTime + 0.15);
     } catch {

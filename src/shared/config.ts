@@ -1,6 +1,6 @@
 import type { Config, View } from "./types";
 export const weekend: Config = {
-  runId: "fixture",
+  runId: "weekend",
   level: "weekend",
   difficulty: "medium",
   seed: 42,

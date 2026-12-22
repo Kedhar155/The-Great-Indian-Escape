@@ -434,6 +434,8 @@ export const PD_CSS = `
 }
 
 .pd-title-footer {
+  background: #100e13dc;
+  padding: 8px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -441,7 +443,7 @@ export const PD_CSS = `
   gap: 0.75rem;
   font-family: var(--pd-font-mono);
   font-size: 0.73rem;
-  color: var(--pd-ivory-faint);
+  color: var(--pd-ivory);
   letter-spacing: 0.08em;
 }
 
@@ -1093,6 +1095,7 @@ export const PD_CSS = `
 
 /* Lower Right: Compact Original SVG Inventory */
 .pd-inventory-box {
+  grid-column: -2;
   justify-self: end;
   background: var(--pd-surface);
   border: 1px solid var(--pd-brass-line);
@@ -1159,7 +1162,7 @@ export const PD_CSS = `
   position: absolute;
   left: 0;
   right: 0;
-  height: 22px;
+  height: 7px;
   background: #070809;
   pointer-events: none;
   z-index: 22;
@@ -1878,6 +1881,29 @@ export const PD_CSS = `
   }
 }
 
+@media (max-width: 1160px) {
+  .pd-hud[data-cinematic="active"] .pd-toast-stack { top: 190px; }
+}
+@media (max-width: 900px) {
+  .pd-toast-stack, .pd-showpiece-stage { top: 145px; }
+  .pd-toast-stack { width: min(340px, 92vw); }
+  .pd-hud[data-cinematic="active"] .pd-toast-stack { visibility: hidden; }
+}
+@media (max-width: 540px) {
+  .pd-title-content { padding: 16px; }
+  .pd-title-logo { width: 100%; }
+  .pd-title-main, .pd-menu-nav, .pd-menu-item { max-width: 100%; }
+  .pd-title-footer { font-size: 0.66rem; }
+  .pd-deadline-box { min-width: 124px; padding-inline: 6px; }
+  .pd-hud-top, .pd-hud-bottom { left: 8px; right: 8px; gap: 6px; }
+  .pd-meters-panel { max-width: none; padding: 7px; }
+  .pd-inventory-box { display:grid; grid-template-columns:repeat(2, 52px); padding: 4px; gap: 4px; }
+  .pd-dialogue-card { padding: 10px; gap: 6px; grid-template-columns: 1fr; }
+  .pd-dialogue-card > img, .pd-showpiece-stamp { display:none; }
+  .pd-result-actions { flex-wrap: wrap; }
+  .pd-modal-panel { padding: 12px; }
+  .pd-showpiece-stage { width: 96vw; }
+}
 @media (prefers-reduced-motion: reduce) {
   .pd-root *,
   .pd-root *::before,

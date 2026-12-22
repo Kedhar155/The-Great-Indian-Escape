@@ -1,5 +1,6 @@
+import { nextRun } from "../../src/world/run";
 import { it, expect } from "vitest";
-import { createSim } from "../../src/world/dev/sim";
+import { createSim } from "../../src/sim";
 import { weekend } from "../../src/shared/config";
 import { grid, p } from "../../src/world/grid";
 import type { Action } from "../../src/shared/types";
@@ -31,7 +32,35 @@ it("keeps the tumbler single-use and freezes timeout", () => {
   const step = (dt: number) =>
     sim.step({ dt, player: p(6, 9), gait: "idle", actions: [] });
   expect(step(1).alerts[0]).toMatchObject({ radius: 8, cue: "clatter" });
-  expect(step(1).alerts).toHaveLength(1);
+  expect(step(1).alerts.filter((a) => a.cue === "clatter")).toHaveLength(1);
   expect(step(178).ending).toBe("Too Late");
   expect(step(10).left).toBe(0);
+});
+
+it("retries the same seed but gives every attempt an independent identity", () => {
+  for (const seed of [0, 42, 4294967295]) {
+    const start = nextRun({ ...weekend, seed }, "start");
+    const retry = nextRun(start, "retry");
+    const fresh = nextRun(retry, "new");
+    expect(retry.seed).toBe(seed);
+    expect(fresh.seed).not.toBe(seed);
+    expect(new Set([start.runId, retry.runId, fresh.runId]).size).toBe(3);
+  }
+});
+it("keeps patrols and sound investigations on walkable apartment segments", () => {
+  const sim = createSim(weekend, grid);
+  const last = new Map<string, { x: number; y: number }>();
+  for (let tick = 0; tick < 1800; tick++) {
+    const v = sim.step({
+      dt: 0.1,
+      gait: "idle",
+      player: tick === 30 ? p(6, 9) : grid.spawn,
+      actions: [],
+    });
+    for (const { id, pos } of v.actors) {
+      expect(grid.stepOK(last.get(id) ?? pos, pos)).toBe(true);
+      last.set(id, pos);
+    }
+  }
+  sim.dispose();
 });

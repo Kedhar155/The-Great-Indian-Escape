@@ -405,6 +405,7 @@ export function createHouse(venue = false): House {
   actor("watchman", yard(9, 10), yard(6, 15), yard(12, 7));
   actor("dog", yard(25, 5), yard(26, 8), yard(27, 15));
   actor("chithi", first(7, 17), ground(15, 4));
+  actor("neighbour", roof(19, 13), roof(11, 13), roof(17, 9));
   actor("paati", ground(22, 12), ground(6, 3));
   for (let i = 0; i < 8; i++)
     actor(

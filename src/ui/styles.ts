@@ -2202,6 +2202,26 @@ export const PD_CSS = `
   .pd-modal-panel { padding: 12px; }
   .pd-showpiece-stage { width: 96vw; }
 }
+@media(max-width:540px){
+  .pd-campaign-panel {padding:12px;gap:10px}
+  .pd-campaign-grid {grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px}
+  .pd-chapter-card {padding:8px}
+  .pd-chapter-title {font-size:.76rem;overflow-wrap:anywhere}
+  .pd-chapter-desc {font-size:.66rem}
+  .pd-chapter-detail {gap:6px;padding:8px}
+  .pd-chapter-detail > div:first-child {display:none}
+  .pd-chapter-card:not(:disabled) .pd-chapter-desc {display:none}
+  .pd-diff-btn {padding:6px}
+  .pd-campaign-panel > .pd-result-actions {margin:0}
+}
+@media(min-width: 900px) and (max-height: 660px){
+  .pd-campaign-panel {padding:12px;gap:8px}
+  .pd-campaign-grid {gap:5px}
+  .pd-chapter-card {padding:6px 10px}
+  .pd-chapter-detail {padding:6px 10px}
+  .pd-diff-btn {padding:6px}
+  .pd-campaign-panel > .pd-result-actions {margin:0}
+}
 @media (prefers-reduced-motion: reduce) {
   .pd-root *,
   .pd-root *::before,

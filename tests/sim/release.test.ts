@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { balance, weekend } from "../../src/shared/config";
 import type {
-  Config,
-  Difficulty,
+  LegacyConfig as Config,
   Frame,
   Grid,
-  Level,
   Point,
   View,
 } from "../../src/shared/types";
@@ -40,8 +38,8 @@ const use = (
   target: "gate" | "sink" | "lunchbox" | "sibling" | "amma",
 ): Frame["actions"] => [{ type: "interact", target }];
 const answer = (id: string): Frame["actions"] => [{ type: "choice", id }];
-const levels: Level[] = ["home", "weekend", "invasion"];
-const difficulties: Difficulty[] = ["easy", "medium", "hard"];
+const levels: Config["level"][] = ["home", "weekend", "invasion"];
+const difficulties: Config["difficulty"][] = ["easy", "medium", "hard"];
 const combinations = levels.flatMap((level) =>
   difficulties.map((difficulty) => ({ level, difficulty })),
 );

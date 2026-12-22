@@ -85,7 +85,7 @@ describe("P3 contract helpers", () => {
 
     expect(resolveItemMeta("slippers").equippable).toBe(true);
     expect(resolveItemMeta("wallet").shortLabel).toBe("Wallet");
-    expect(resolveItemMeta("spare_key").shortLabel).toBe("Spare Key");
+    expect(resolveItemMeta("key").shortLabel).toBe("Spare Key");
     expect(resolveItemMeta("mystery_ladle").icon).toBe("/ui/icons/item-unknown.svg");
 
     expect(resolveActorProfile("watchman").name).toBe("Watchman");

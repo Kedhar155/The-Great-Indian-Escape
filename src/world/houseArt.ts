@@ -152,6 +152,37 @@ export function propArt(name: string, frame = 0) {
       r(0, -6, 10, 3, gold);
       r(7, -4, 2, 4, gold);
       break;
+    case "invitation":
+    case "id":
+    case "marksheet":
+      r(-7, -8, 14, 10, ink);
+      r(-6, -7, 12, 8, name === "invitation" ? gold : ivory);
+      r(-5, -6, 10, 2, name === "id" ? "#247997" : "#bf4050");
+      r(-4, -3, 6, 1, ink);
+      break;
+    case "gift":
+      box(-0.32, -0.32, 0.64, 0.64, 0, 10, "#ef5063");
+      r(-1, -13, 3, 16, gold);
+      r(-5, -15, 10, 3, gold);
+      break;
+    case "biscuits":
+      r(-6, -6, 13, 8, "#c23a35");
+      r(-5, -5, 11, 2, ivory);
+      r(-3, -2, 7, 3, gold);
+      break;
+    case "shoes":
+      for (const x of [-6, 1]) {
+        r(x, -7, 6, 9, ink);
+        r(x, -1, 6, 2, ivory);
+        r(x + 1, -5, 4, 1, gold);
+      }
+      break;
+    case "keys":
+      oval(-3, -6, 5, 5, gold);
+      oval(-3, -6, 3, 3, ink);
+      r(0, -5, 9, 2, gold);
+      r(6, -3, 2, 3, gold);
+      break;
     case "wallet":
       box(-0.3, -0.2, 0.6, 0.4, 0, 4, "#a95434");
       r(-4, -6, 8, 2, ivory);

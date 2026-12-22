@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { balance, weekend } from "../../src/shared/config";
 import type {
-  Config,
+  LegacyConfig as Config,
   Frame,
   Grid,
   Point,

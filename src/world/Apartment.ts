@@ -2,7 +2,6 @@ import { createHouse, rootGrid } from "./house";
 import { HouseLayer } from "./HouseLayer";
 import { dog } from "./houseArt";
 import {
-  isLegacy,
   isCampaignView,
   nearestTarget,
   candidates,
@@ -15,37 +14,9 @@ import Phaser from "phaser";
 import { createSim } from "../sim";
 import { mountUI } from "../ui";
 import { balance } from "../shared/config";
-import type {
-  Grid,
-  Frame,
-  View,
-  Point,
-  Command,
-  Target,
-} from "../shared/types";
-import {
-  grid,
-  Clock,
-  p,
-  distance,
-  move,
-  nearest,
-  furniture,
-  rooms,
-} from "./grid";
+import type { Frame, View, Point, Command } from "../shared/types";
+import { grid, Clock, p, distance, move, furniture, rooms } from "./grid";
 import { iso, floorArt, objectArt, person, fanArt } from "./art";
-const hint: Record<Target, string> = {
-  gate: "Gate • Leave home",
-  sink: "Sink • Wash lunchbox",
-  lunchbox: "Take lunchbox • Earn trust at the sink",
-  slippers: "Equip slippers • Halve noise",
-  mixer: "Start mixer • Mask steps for 8s",
-  amma: "Amma • Ask permission",
-  appa: "Appa • Talk",
-  sibling: "Sibling • Negotiate diversion",
-  chithi: "Chithi • Talk",
-  tumbler: "Avoid clatter",
-};
 type Image = Phaser.GameObjects.Image;
 const controls = [
   "KeyW",
@@ -69,13 +40,7 @@ export class Apartment extends Phaser.Scene {
   private legacy: (Image | Phaser.GameObjects.Text)[] = [];
   private targets: Site[] = [];
   private reduced = false;
-  constructor(
-    private campaign?: (
-      config: Config,
-      grid: Grid,
-    ) => ReturnType<typeof createSim>,
-    private preset?: Config["level"],
-  ) {
+  constructor(private campaign: typeof createSim = createSim) {
     super("Apartment");
   }
   private get local() {
@@ -281,7 +246,7 @@ export class Apartment extends Phaser.Scene {
       this.present();
       return;
     }
-    if (c.type === "start" && !this.campaign && !isLegacy(c.config)) return;
+
     if (c.type === "start" || c.type === "new" || c.type === "retry") {
       if (c.type !== "start" && !this.config) return;
       this.sim?.dispose();
@@ -295,25 +260,11 @@ export class Apartment extends Phaser.Scene {
       this.lastPos.clear();
       this.walkingUntil.clear();
       const cfg = c.type === "start" ? c.config : this.config!;
-      this.config = nextRun(
-        this.preset
-          ? {
-              ...cfg,
-              level: this.preset,
-              seed: c.type === "start" ? 42 : cfg.seed,
-            }
-          : cfg,
-        c.type,
-      );
-      if (this.campaign) {
-        this.house = createHouse(this.config.level === "wedding");
-        this.legacy.forEach((o) => o.setVisible(false));
-        this.sim = this.campaign(this.config, rootGrid(this.house));
-        this.player = { ...this.house.start };
-      } else if (isLegacy(this.config)) {
-        this.sim = createSim(this.config, grid);
-        this.player = { ...grid.spawn };
-      } else return;
+      this.config = nextRun(cfg, c.type);
+      this.house = createHouse(this.config.level === "wedding");
+      this.legacy.forEach((o) => o.setVisible(false));
+      this.sim = this.campaign(this.config, rootGrid(this.house));
+      this.player = { ...this.house.start };
       this.direction = p(1, 0);
       this.cameras.main.resetFX();
       this.accept(
@@ -360,10 +311,6 @@ export class Apartment extends Phaser.Scene {
     const before = this.player;
     this.player = move(before, d, this.gait, this.local);
     if (before === this.player) this.gait = "idle";
-    const target =
-      this.use && !this.house && this.view
-        ? nearest(this.player, this.view)
-        : null;
     const area = this.view?.run?.area;
     const site =
       this.use && area && this.house
@@ -387,9 +334,7 @@ export class Apartment extends Phaser.Scene {
                     id: site.id,
                   },
                 ]
-              : target
-                ? [{ type: "interact", target }]
-                : [],
+              : [],
       }),
     );
     if (this.view!.phase === "result") this.resetKeys();
@@ -434,31 +379,7 @@ export class Apartment extends Phaser.Scene {
       );
       return;
     }
-    if (v?.phase === "playing") {
-      const t = nearest(this.player, v);
-      const effect =
-        t === "sink"
-          ? v.items.includes("washed")
-            ? "Sink • Already washed"
-            : !v.items.includes("lunchbox")
-              ? "Sink • Bring the lunchbox"
-              : hint.sink
-          : hint[t];
-      const cover = [7, 8, 9].some(
-        (x) => distance(this.player, p(x, 11)) < 1.55,
-      );
-      this.ui.render(
-        {
-          ...v,
-          prompt: t
-            ? "E  " + effect
-            : cover
-              ? "◆ Sofa cover • C to crouch"
-              : v.prompt,
-        },
-        this.paused,
-      );
-    } else this.ui.render(v, this.paused);
+    this.ui.render(v, this.paused);
   }
   update(_time: number, ms: number) {
     const dt = Math.min(ms / 1000, 0.1);
@@ -652,7 +573,12 @@ export class Apartment extends Phaser.Scene {
         t < (this.walkingUntil.get(o.id) ?? 0),
       );
       this.lastPos.set(o.id, { ...o.pos });
-      if (o.id !== "sibling" && !o.id.startsWith("guest")) {
+      if (
+        o.id !== "sibling" &&
+        !o.id.startsWith("guest") &&
+        o.state !== "asleep" &&
+        o.state !== "distracted"
+      ) {
         const color = o.suspicion > 0 ? 0xff523a : 0xffde77;
         const detailed =
           !this.house || !["hard", "parents"].includes(this.config!.difficulty);
@@ -663,7 +589,7 @@ export class Apartment extends Phaser.Scene {
             let end = a;
             for (
               let i = 0.25;
-              i <= balance.vision[this.config!.difficulty];
+              i <= (v?.run?.sight ?? balance.vision[this.config!.difficulty]);
               i += 0.25
             ) {
               const point = p(
@@ -694,17 +620,6 @@ export class Apartment extends Phaser.Scene {
             .fillStyle(color)
             .fillRect(a.x - 9, a.y - 43, (18 * o.suspicion) / 100, 2);
       }
-    }
-    // Keep a reminder visible on the actual chore while the objective is active.
-    if (!this.house && v?.objective.startsWith("Amma's reminder")) {
-      const target = iso(
-        items.includes("lunchbox")
-          ? grid.objects.sink!
-          : grid.objects.lunchbox!,
-      );
-      sign
-        .lineStyle(1.5, 0xffef91, 0.8)
-        .strokeEllipse(target.x, target.y, 32 + 4 * Math.sin(t * 6), 16);
     }
     fx.lineStyle(1, 0xfff6ad).strokeEllipse(q.x, q.y, 22, 10);
     actor("student", this.player, this.direction, this.gait !== "idle");
@@ -743,10 +658,6 @@ export class Apartment extends Phaser.Scene {
         .fillStyle(0xffe678)
         .fillTriangle(x - 3, y - 4, x + 3, y - 4, x, y);
     }
-    const target = v && v.phase === "playing" && nearest(this.player, v);
-    this.tag
-      .setVisible(!!target)
-      .setText(target ? target.toUpperCase() : "")
-      .setPosition(q.x, q.y - 51);
+    this.tag.setVisible(false);
   }
 }

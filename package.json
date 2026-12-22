@@ -9,7 +9,7 @@
     "test": "vitest run",
     "preview": "vite preview",
     "test:browser": "node tests/world/browser.mjs",
-    "test:world": "node tests/world/preview.mjs"
+    "test:world": "node tests/world/browser.mjs --dev"
   },
   "dependencies": {
     "phaser": "^3.90.0"

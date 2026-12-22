@@ -9,7 +9,6 @@
  */
 
 import type { Area, House, Place } from "../../shared/v2";
-import { findConnectingLink } from "./placement";
 
 export type NpcState =
   | "routine"
@@ -63,11 +62,17 @@ export const WATER_EXCUSE_MEMORY_SECONDS = 45.0;
 export const QUIET_RECOVERY_DELAY = 4.0;
 export const LOCAL_RECOVERY_RATE = 3.0;
 
-export function dist2(a: { x: number; y: number }, b: { x: number; y: number }): number {
+export function dist2(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-export function facingAngle(from: { x: number; y: number }, to: { x: number; y: number }): number {
+export function facingAngle(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+): number {
   const deg = (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI;
   return ((deg % 360) + 360) % 360;
 }
@@ -161,44 +166,86 @@ export function stepNpcMovement(
   speedTilesPerSec: number,
   dt: number,
 ): boolean {
-  let localTarget = target;
-  let crossingLink: { from: Place; to: Place } | undefined;
-
-  if (npc.area !== target.area) {
-    crossingLink = findConnectingLink(house, npc.area, target.area);
-    if (!crossingLink) return false;
-    localTarget = crossingLink.from;
+  const route = routes.get(npc);
+  const destination = tile(target);
+  let path = route?.goal === destination ? route.path : undefined;
+  if (!path) {
+    path = plan(house, { ...npc.pos, area: npc.area }, target);
+    routes.set(npc, { goal: destination, path });
   }
+  const next = path[0] ?? target;
+  if (next.area !== npc.area) {
+    npc.area = next.area;
+    npc.pos = { x: next.x, y: next.y };
+    path.shift();
+    return false;
+  }
+  const d = dist2(npc.pos, next);
+  if (d < 0.001) {
+    path.shift();
+    return (
+      !path.length && dist2(npc.pos, target) < 0.35 && npc.area === target.area
+    );
+  }
+  const scale = Math.min(1, (speedTilesPerSec * dt) / d);
+  const point = {
+    x: npc.pos.x + (next.x - npc.pos.x) * scale,
+    y: npc.pos.y + (next.y - npc.pos.y) * scale,
+  };
+  if (!house.floors[npc.area]!.stepOK(npc.pos, point)) return false;
+  npc.facingDeg = facingAngle(npc.pos, next);
+  npc.pos = point;
+  if (scale === 1) path.shift();
+  return (
+    !path.length && npc.area === target.area && dist2(point, target) < 0.35
+  );
+}
 
-  const d = dist2(npc.pos, localTarget);
-  if (d <= 0.35) {
-    if (crossingLink) {
-      // Commit stair travel physically upon reaching the link
-      npc.area = crossingLink.to.area;
-      npc.pos = { x: crossingLink.to.x, y: crossingLink.to.y };
-      return false;
+// Cache static cardinal edges per house. Replan only when the goal changes tile.
+const routes = new WeakMap<V2Npc, { goal: string; path: Place[] }>();
+const graphs = new WeakMap<House, Map<string, Place[]>>();
+const tile = (p: Place) =>
+  p.area + ":" + Math.round(p.x) + "," + Math.round(p.y);
+function plan(h: House, start: Place, end: Place) {
+  const graph = graphs.get(h) ?? new Map<string, Place[]>();
+  graphs.set(h, graph);
+  const origin = {
+    area: start.area,
+    x: Math.round(start.x),
+    y: Math.round(start.y),
+  };
+  const queue = [origin],
+    parents = new Map<string, Place | null>([[tile(origin), null]]);
+  const goal = tile(end);
+  for (const p of queue) {
+    const id = tile(p);
+    if (id === goal) {
+      const path: Place[] = [];
+      for (let n: Place | null = p; n; n = parents.get(tile(n))!) path.push(n);
+      if (dist2(start, origin) < 0.001) path.pop();
+      return path.reverse();
     }
-    return true;
-  }
-
-  const floor = house.floors[npc.area];
-  if (!floor) return false;
-
-  const step = Math.min(d, speedTilesPerSec * dt);
-  const dx = ((localTarget.x - npc.pos.x) / d) * step;
-  const dy = ((localTarget.y - npc.pos.y) / d) * step;
-  npc.facingDeg = facingAngle(npc.pos, localTarget);
-
-  const candidates = [
-    { x: npc.pos.x + dx, y: npc.pos.y + dy },
-    { x: npc.pos.x + dx, y: npc.pos.y },
-    { x: npc.pos.x, y: npc.pos.y + dy },
-  ];
-  for (const next of candidates) {
-    if (floor.stepOK(npc.pos, next)) {
-      npc.pos = next;
-      return false;
+    let edges = graph.get(id);
+    if (!edges) {
+      edges = [];
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const next = { area: p.area, x: p.x + dx, y: p.y + dy };
+        if (h.floors[p.area]!.stepOK(p, next)) edges.push(next);
+      }
+      for (const link of h.links)
+        if (!link.requires && tile(link.from) === id) edges.push(link.to);
+      graph.set(id, edges);
     }
+    for (const next of edges)
+      if (!parents.has(tile(next))) {
+        parents.set(tile(next), p);
+        queue.push(next);
+      }
   }
-  return false;
+  return [origin];
 }

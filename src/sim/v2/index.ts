@@ -1,3 +1,4 @@
+import { missions, roster, available } from "./scenarios";
 /**
  * PERMISSION DENIED — THE GREAT INDIAN ESCAPE 2.0
  * Deterministic Multi-Floor Household Simulation (P2)
@@ -10,6 +11,10 @@ import { balance } from "../../shared/config";
 import type { Action, Frame, Grid, View } from "../../shared/types";
 import {
   difficulties,
+  alertThresholds,
+  nearestTarget,
+  actorSites,
+  travelSites,
   isCampaignView,
   type Area,
   type CampaignView,
@@ -49,7 +54,8 @@ interface ActiveContract {
 }
 
 interface PendingChoice {
-  readonly kind: "sibling" | "amma" | "appa_question" | "watchman_question" | "paati";
+  readonly kind:
+    "sibling" | "amma" | "appa_question" | "watchman_question" | "paati";
   readonly speaker: string;
   readonly prompt: string;
   readonly choices: { id: string; label: string }[];
@@ -64,6 +70,17 @@ export function createV2Sim(
   dispose(): void;
 } {
   const house = rootGrid.house!;
+  const level = config.level,
+    weekend = level === "weekend";
+  const [pickup, item, task, destination] = missions[level];
+  const travel = travelSites(house);
+  let lastBark = -10,
+    lastSeen = -10,
+    eventStarted = false,
+    darkUntil = 0,
+    watchClear = 0;
+  let sprintUntil = 0;
+  let nextQuestion = 0;
   const diff = difficulties[config.difficulty] ?? difficulties.medium;
   const streams = createSeededStreams(config.seed);
   const placement = resolvePlacement(
@@ -84,6 +101,7 @@ export function createV2Sim(
   let lies = 0;
   let bribes = 0;
   let distanceWalked = 0;
+  let promptUntil = 0;
   let lastActionPrompt = "";
 
   // Player accepted state
@@ -97,8 +115,19 @@ export function createV2Sim(
   let activeChoice: PendingChoice | null = null;
 
   // Inventory & Weekend route flags
-  const items = new Set<string>(["college_id", "biscuits"]);
-  const activeSites: Site[] = placement.activeSites.map((s) => ({ ...s, at: { ...s.at } }));
+  const items = new Set<string>(weekend ? ["college_id", "biscuits"] : []);
+  const activeSites: Site[] = placement.activeSites
+    .filter((s) => available(level, s))
+    .map((s) => ({
+      ...s,
+      label:
+        level === "home" && s.kind === "gate"
+          ? "Side gate · Arjun"
+          : s.kind === "phone" && weekend
+            ? "Phone · call Arjun (−30s)"
+            : s.label,
+      at: { ...s.at },
+    }));
   let hasTicket = false;
   let arjunAsked = false;
   let washedLunchbox = false;
@@ -122,20 +151,15 @@ export function createV2Sim(
   // Initialize NPCs from house spawns + patrol markers
   const spawns = listActorSpawns(house);
   const patrols = listActorPatrols(house);
-  const defaultSpawns: [string, Place][] = [
-    ["amma", { area: "ground", x: 23, y: 3 }],
-    ["appa", { area: "ground", x: 12, y: 12 }],
-    ["sibling", { area: "first", x: 24, y: 16 }],
-    ["watchman", { area: "compound", x: 9, y: 10 }],
-    ["dog", { area: "compound", x: 25, y: 5 }],
-  ];
-
   const npcs: V2Npc[] = [];
-  for (const [id, fallback] of defaultSpawns) {
-    const pos = spawns.get(id) ?? fallback;
+  for (const [id, pos] of spawns) {
+    if (!roster(level, id)) continue;
     if (!house.floors[pos.area]) continue;
-    const pts = patrols.get(id) ?? [pos];
-    const startIdx = pts.length > 0 ? placement.patrolOffsetTicks % pts.length : 0;
+    const pts = [...(patrols.get(id) ?? []), pos];
+    const startIdx =
+      placement.patrolOffsetTicks === 0
+        ? 0
+        : streams.routines.int(0, pts.length);
     npcs.push({
       id,
       area: pos.area,
@@ -155,31 +179,20 @@ export function createV2Sim(
     });
   }
 
-  // Optional chapter visitors if spawn markers exist in house
-  for (const extraId of ["chithi", "paati", "neighbour"] as const) {
-    const pos = spawns.get(extraId);
-    if (pos && house.floors[pos.area]) {
-      const pts = patrols.get(extraId) ?? [pos];
-      npcs.push({
-        id: extraId,
-        area: pos.area,
-        pos: { x: pos.x, y: pos.y },
-        facingDeg: 90,
-        state: "routine",
-        suspicion: 0,
-        home: { ...pos },
-        patrol: pts,
-        patrolIndex: 0,
-        patrolWait: 0,
-        goal: null,
-        stateUntil: 0,
-        quietSeconds: 0,
-        sawPlayerHideAt: null,
-        memories: [],
-      });
-    }
+  const appa = npcs.find((n) => n.id === "appa");
+  if (level === "results" && appa) {
+    appa.state = "search";
+    appa.goal = house.start;
+    appa.stateUntil = 22;
   }
-
+  const vision = () =>
+    level === "midnight" ? (elapsed < darkUntil ? 1.5 : 3) : diff.vision;
+  const passive = (n: V2Npc) => n.id === "sibling" || n.id.startsWith("guest");
+  const watching = (n: V2Npc) =>
+    !passive(n) &&
+    n.id !== "dog" &&
+    n.state !== "distracted" &&
+    inVisionCone(n, player, house, vision());
   function emitAlert(
     cue: string,
     text: string,
@@ -201,8 +214,25 @@ export function createV2Sim(
   function raiseHouseholdOnce(incidentId: string, delta: number): void {
     if (countedIncidents.has(incidentId)) return;
     countedIncidents.add(incidentId);
+    lastSeen = elapsed;
+    const before = household;
     household = Math.min(100, household + delta * diff.gain);
     peak = Math.max(peak, household);
+    if (before < alertThresholds.search && household >= alertThresholds.search)
+      emitAlert("search", "Family search! Break sight and stay quiet.");
+    if (
+      before < alertThresholds.lockdown &&
+      household >= alertThresholds.lockdown
+    ) {
+      emitAlert("search", "Main gate guarded. Try the side gate.");
+      const guard = npcs.find((n) => n.id === "watchman");
+      const gate = activeSites.find((s) => s.id === "gate.main");
+      if (guard && gate) {
+        guard.goal = { ...gate.at, y: gate.at.y - 1 };
+        guard.state = "search";
+        guard.stateUntil = elapsed + 12;
+      }
+    }
   }
 
   function maxSuspicion(): number {
@@ -210,7 +240,7 @@ export function createV2Sim(
     for (const n of npcs) {
       if (n.id !== "sibling") m = Math.max(m, n.suspicion);
     }
-    return Math.min(100, Math.max(m, household));
+    return Math.min(100, m);
   }
 
   function queueReport(
@@ -232,13 +262,14 @@ export function createV2Sim(
     });
   }
 
-  function emitSound(origin: Place, radius: number, cue: string, text: string): void {
+  function emitSound(
+    origin: Place,
+    radius: number,
+    cue: string,
+    text: string,
+  ): void {
     let effRadius = radius;
-    if (
-      cue === "step" &&
-      origin.area === "ground" &&
-      elapsed < mixerUntil
-    ) {
+    if (cue === "step" && origin.area === "ground" && elapsed < mixerUntil) {
       const floor = house.floors.ground;
       if (floor && floor.roomAt(origin).toLowerCase().includes("kitchen")) {
         effRadius *= 0.5;
@@ -247,11 +278,21 @@ export function createV2Sim(
     emitAlert(cue, text, origin.area, origin, effRadius);
 
     for (const npc of npcs) {
-      if (npc.id === "sibling" || npc.state === "distracted") continue;
-      if (hearsSound(npc, origin, effRadius, house)) {
+      if (passive(npc) || npc.id === "dog" || npc.state === "distracted")
+        continue;
+      if (hearsSound(npc, origin, effRadius * (0.75 + diff.gain / 4), house)) {
+        if (
+          cue === "step" &&
+          effRadius >= 4 &&
+          npc.area === origin.area &&
+          dist2(npc.pos, origin) <= effRadius
+        ) {
+          npc.facingDeg = facingAngle(npc.pos, origin);
+        }
         npc.goal = { ...origin };
-        npc.state = cue === "clatter" || cue === "bark" ? "search" : "investigate";
-        npc.stateUntil = elapsed + 5.0;
+        npc.state =
+          cue === "clatter" || cue === "bark" ? "search" : "investigate";
+        npc.stateUntil = elapsed + 5 * diff.gain;
         npc.quietSeconds = 0;
         if (cue === "clatter") {
           npc.suspicion = Math.min(100, npc.suspicion + 25 * diff.gain);
@@ -267,9 +308,11 @@ export function createV2Sim(
   }
 
   function openChoice(choice: PendingChoice): void {
+    choice.remainingSeconds /= Math.max(1, diff.gain);
     phase = "choice";
     activeChoice = choice;
-    lastActionPrompt = choice.prompt;
+    if (choice.speaker === "appa") nextQuestion = elapsed + 20;
+    lastActionPrompt = "";
   }
 
   function finishRun(
@@ -325,8 +368,22 @@ export function createV2Sim(
           appa.state = "distracted";
           appa.stateUntil = elapsed + balance.diversion;
         }
-        if (config.demo) chithiBetrayalAt = elapsed + 2.0;
-        emitAlert("deal", "₹30 paid. Sibling is distracting Appa for 10s.", player.area);
+        if (
+          npcs.some((n) => n.id === "chithi") ||
+          household >= alertThresholds.investigate ||
+          streams.events.chance(0.35)
+        ) {
+          chithiBetrayalAt = elapsed + 5;
+          emitAlert(
+            "report",
+            "Better offer incoming! Your sibling may switch sides in 5s.",
+          );
+        }
+        emitAlert(
+          "deal",
+          "₹30 paid. Sibling is distracting Appa for 10s.",
+          player.area,
+        );
       } else {
         lastActionPrompt = "Declined sibling contract.";
       }
@@ -337,9 +394,14 @@ export function createV2Sim(
       if (picked.id === "promise") {
         if (trust >= balance.permissionTrust) {
           permission = true;
-          emitAlert("permission", "Amma granted permission. Be back by 7 PM.", player.area);
+          emitAlert(
+            "permission",
+            "Amma granted permission. Be back by 7 PM.",
+            player.area,
+          );
         } else {
-          lastActionPrompt = "Wash your lunchbox at the kitchen sink first (need 60 trust).";
+          lastActionPrompt =
+            "Wash your lunchbox at the kitchen sink first (need 60 trust).";
         }
       }
       return;
@@ -348,6 +410,7 @@ export function createV2Sim(
     if (ctx.kind === "appa_question") {
       const appa = npcs.find((n) => n.id === "appa");
       if (picked.id === "water") {
+        visitedWater = false;
         lies += 1;
         waterExcuseUntil = elapsed + WATER_EXCUSE_MEMORY_SECONDS;
         waterExcuseWitness = "appa";
@@ -361,12 +424,20 @@ export function createV2Sim(
             WATER_EXCUSE_MEMORY_SECONDS,
           );
           appa.state = "resume";
-          appa.suspicion = Math.max(0, appa.suspicion - 10);
+          appa.goal = null;
         }
-        emitAlert("deal", "Appa accepted the water excuse — visit the sink to keep it credible.", player.area);
+        emitAlert(
+          "deal",
+          "Appa accepted the water excuse — visit the sink to keep it credible.",
+          player.area,
+        );
       } else if (picked.id === "honest_errand" && permission) {
         if (appa) appa.state = "resume";
-        emitAlert("permission", "Appa saw Amma's permission and stood down.", player.area);
+        emitAlert(
+          "permission",
+          "Appa saw Amma's permission and stood down.",
+          player.area,
+        );
       } else {
         if (appa) {
           appa.suspicion = Math.min(100, appa.suspicion + 18 * diff.gain);
@@ -384,13 +455,20 @@ export function createV2Sim(
       if (picked.id === "show_permission" && permission) {
         if (watchman) {
           watchman.state = "resume";
-          watchman.suspicion = 0;
+          watchClear = elapsed + 10;
         }
-        emitAlert("permission", "Watchman cleared your permitted exit.", player.area);
+        emitAlert(
+          "permission",
+          "Watchman cleared your permitted exit.",
+          player.area,
+        );
       } else if (picked.id === "excuse_shop") {
         lies += 1;
         if (watchman) {
-          watchman.suspicion = Math.min(100, watchman.suspicion + 15 * diff.gain);
+          watchman.suspicion = Math.min(
+            100,
+            watchman.suspicion + 15 * diff.gain,
+          );
           watchman.state = "investigate";
         }
         queueReport(
@@ -402,7 +480,10 @@ export function createV2Sim(
         );
       } else {
         if (watchman) {
-          watchman.suspicion = Math.min(100, watchman.suspicion + 20 * diff.gain);
+          watchman.suspicion = Math.min(
+            100,
+            watchman.suspicion + 20 * diff.gain,
+          );
         }
         raiseHouseholdOnce(`watchman_refuse:${Math.floor(elapsed)}`, 20);
       }
@@ -426,7 +507,10 @@ export function createV2Sim(
     }
     const link = house.links.find((l) => l.id === linkId);
     if (!link) return;
-    if (link.from.area !== player.area || dist2(player, link.from) > balance.reach) {
+    if (
+      link.from.area !== player.area ||
+      dist2(player, link.from) > balance.reach
+    ) {
       lastActionPrompt = "Move closer to the doorway or stairs.";
       return;
     }
@@ -435,6 +519,15 @@ export function createV2Sim(
       return;
     }
     const prevArea = player.area;
+    for (const n of npcs)
+      if (watching(n) && n.id !== "watchman") {
+        n.goal = { ...link.to };
+        n.state = "search";
+        n.stateUntil = elapsed + 10 * diff.gain;
+        emitAlert("search", n.id + " saw you leave and is following!");
+      }
+    if (level === "midnight" && link.id.startsWith("stairs"))
+      emitSound(player, 7, "clatter", "The stairs creak. Someone stirred!");
     player = { ...link.to };
     lastActionPrompt = "";
     emitAlert(
@@ -450,14 +543,56 @@ export function createV2Sim(
   }
 
   function attemptGateExit(gateId: "gate.main" | "gate.side"): boolean {
-    if (!hasTicket) {
+    if (
+      level !== "home" &&
+      (weekend ? hasTicket : items.has(item)) &&
+      elapsed < sprintUntil &&
+      !permission
+    ) {
+      lastActionPrompt =
+        "Too loud! Slow down for " +
+        Math.ceil(sprintUntil - elapsed) +
+        "s or wear slippers.";
+      return false;
+    }
+    if (!weekend) {
+      if (!items.has(item)) {
+        lastActionPrompt = task + " first.";
+        return false;
+      }
+      if (level !== "home" && gateId === "gate.side" && !items.has("key")) {
+        lastActionPrompt = "Find the spare key in study.";
+        return false;
+      }
+      if (npcs.some(watching)) {
+        lastActionPrompt = "Watched! Break sight before leaving.";
+        return false;
+      }
+      if (gateId === "gate.main" || level === "home") {
+        finishRun(
+          true,
+          "The Great Escape",
+          destination + " — made it!",
+          "Try a quieter route next time.",
+          undefined,
+          level,
+        );
+        return true;
+      }
+    }
+    if (weekend && !hasTicket) {
       lastActionPrompt =
         "Cannot leave without a ticket — grab your wallet or call Arjun from the phone.";
       return false;
     }
     if (gateId === "gate.side") {
+      if (npcs.some((n) => n.id === "watchman" && watching(n))) {
+        lastActionPrompt = "Watchman can see this gate. Break sight first.";
+        return false;
+      }
       if (!items.has("key")) {
-        lastActionPrompt = "Side gate is locked — collect the spare key from the study.";
+        lastActionPrompt =
+          "Side gate is locked — collect the spare key from the study.";
         return false;
       }
       const dog = npcs.find((n) => n.id === "dog" && n.area === player.area);
@@ -467,17 +602,29 @@ export function createV2Sim(
           dogQuieted = true;
           dog.state = "distracted";
           dog.stateUntil = elapsed + 20;
-          emitAlert("deal", "Tossed biscuits to the dog — side gate is clear!", player.area);
+          emitAlert(
+            "deal",
+            "Tossed biscuits to the dog — side gate is clear!",
+            player.area,
+          );
         } else {
-          emitSound({ area: dog.area, x: dog.pos.x, y: dog.pos.y }, 7, "bark", "The dog is barking at the side gate!");
-          lastActionPrompt = "Blocked: Dog barking — bring biscuits or wait for a gap.";
+          emitSound(
+            { area: dog.area, x: dog.pos.x, y: dog.pos.y },
+            7,
+            "bark",
+            "The dog is barking at the side gate!",
+          );
+          lastActionPrompt =
+            "Blocked: Dog barking — bring biscuits or wait for a gap.";
           return false;
         }
       }
       finishRun(
         true,
         peak === 0 ? "The Ghost" : "The Great Escape",
-        "Slipped out through the side gate with your ticket.",
+        weekend
+          ? "Slipped out through the side gate with your ticket."
+          : destination + " — made it!",
         "Enjoy the outing!",
         undefined,
         "side",
@@ -486,14 +633,20 @@ export function createV2Sim(
     }
 
     // Main gate: permission clears routine watchman check; otherwise must be unseen
-    const watchman = npcs.find((n) => n.id === "watchman" && n.area === player.area);
-    const seenAtGate = npcs.some(
-      (n) =>
-        n.id !== "sibling" &&
-        n.id !== "dog" &&
-        inVisionCone(n, player, house, diff.vision),
+    const watchman = npcs.find(
+      (n) => n.id === "watchman" && n.area === player.area,
     );
-    if (permission) {
+    const seenAtGate = npcs.some(watching);
+    const nearby =
+      watchman &&
+      watchman.state !== "distracted" &&
+      dist2(watchman.pos, player) <= 3.5 &&
+      !house.floors[player.area]!.blocked(watchman.pos, player, "sight");
+    if (
+      permission &&
+      (!nearby || items.has("shoes") || elapsed < watchClear) &&
+      household < alertThresholds.lockdown
+    ) {
       finishRun(
         true,
         "The Responsible Child",
@@ -504,24 +657,29 @@ export function createV2Sim(
       );
       return true;
     }
-    if (seenAtGate || (watchman && dist2(watchman.pos, player) <= 3.5 && !items.has("shoes"))) {
-      if (watchman) {
+    if (seenAtGate || (nearby && !items.has("shoes"))) {
+      if (watchman && (nearby || watching(watchman))) {
         watchman.suspicion = Math.min(100, watchman.suspicion + 20 * diff.gain);
         openChoice({
           kind: "watchman_question",
           speaker: "watchman",
-          prompt: !items.has("shoes")
-            ? "Going out barefoot without permission, thambi?"
-            : "Where are you heading? Did Amma approve?",
+          prompt: permission
+            ? "Where are your shoes? Show your pass, thambi."
+            : !items.has("shoes")
+              ? "Going out barefoot without permission, thambi?"
+              : "Where are you heading? Did Amma approve?",
           choices: [
-            ...(permission ? [{ id: "show_permission", label: "Show Amma's permission" }] : []),
+            ...(permission
+              ? [{ id: "show_permission", label: "Show Amma's permission" }]
+              : []),
             { id: "excuse_shop", label: "Quick errand at the corner shop" },
             { id: "cancel", label: "Step back inside" },
           ],
           remainingSeconds: QUESTION_WINDOW_SECONDS,
         });
       }
-      lastActionPrompt = "Main gate watched — get permission, wait for a gap, or use the side gate.";
+      lastActionPrompt =
+        "Main gate watched — get permission, wait for a gap, or use the side gate.";
       return false;
     }
 
@@ -542,6 +700,7 @@ export function createV2Sim(
       if (siteId === hiddenSiteId || siteId === "hide.wardrobe") {
         hidden = false;
         hiddenSiteId = null;
+        for (const n of npcs) n.sawPlayerHideAt = null;
         lastActionPrompt = "";
         return false;
       }
@@ -550,9 +709,15 @@ export function createV2Sim(
     }
 
     // Check actor interaction first
-    const actorNpc = npcs.find((n) => n.id === siteId && n.area === player.area);
+    const actorNpc = npcs.find(
+      (n) => n.id === siteId && n.area === player.area,
+    );
     if (actorNpc && dist2(player, actorNpc.pos) <= balance.reach) {
       if (actorNpc.id === "sibling") {
+        if (!appa) {
+          lastActionPrompt = "Arjun is at the side gate!";
+          return false;
+        }
         if (siblingContract) {
           lastActionPrompt = "Sibling only takes one contract per outing.";
           return false;
@@ -571,6 +736,12 @@ export function createV2Sim(
         return false;
       }
       if (actorNpc.id === "amma") {
+        if (!weekend || permission) {
+          lastActionPrompt = permission
+            ? "Amma: Seven means seven!"
+            : "Amma: " + task;
+          return false;
+        }
         if (trust >= balance.permissionTrust) {
           openChoice({
             kind: "amma",
@@ -583,7 +754,8 @@ export function createV2Sim(
             remainingSeconds: QUESTION_WINDOW_SECONDS,
           });
         } else {
-          lastActionPrompt = "Amma: Wash yesterday's lunchbox at the sink first!";
+          lastActionPrompt =
+            "Amma: Wash yesterday's lunchbox at the sink first!";
         }
         return false;
       }
@@ -592,11 +764,15 @@ export function createV2Sim(
           kind: "appa_question",
           speaker: "appa",
           prompt: items.has("shoes")
-            ? "Water? Then why are you wearing shoes?"
-            : "Where are you wandering in the hall?",
+            ? waterExcuseWitness && !visitedWater && elapsed < waterExcuseUntil
+              ? "Water? Then why are you wearing shoes?"
+              : "Shoes on already? Where are you going?"
+            : "Where are you wandering, kanna?",
           choices: [
             { id: "water", label: "Just getting water from the kitchen" },
-            ...(permission ? [{ id: "honest_errand", label: "Amma gave permission" }] : []),
+            ...(permission
+              ? [{ id: "honest_errand", label: "Amma gave permission" }]
+              : []),
             { id: "cancel", label: "Stay quiet" },
           ],
           remainingSeconds: QUESTION_WINDOW_SECONDS,
@@ -621,18 +797,78 @@ export function createV2Sim(
         dogQuieted = true;
         actorNpc.state = "distracted";
         actorNpc.stateUntil = elapsed + 20;
-        emitAlert("deal", "Gave biscuits to the dog — quiet for 20s.", player.area);
+        emitAlert(
+          "deal",
+          "Gave biscuits to the dog — quiet for 20s.",
+          player.area,
+        );
         return false;
       }
+      lastActionPrompt =
+        actorNpc.id === "dog"
+          ? "Bring biscuits from the kitchen."
+          : actorNpc.id === "paati"
+            ? "Paati: Thank you, kanna!"
+            : "Keep out of " + actorNpc.id + "’s sight.";
       return false;
     }
 
     const site = activeSites.find((s) => s.id === siteId);
-    if (!site || site.at.area !== player.area || dist2(player, site.at) > balance.reach) {
+    if (
+      !site ||
+      site.at.area !== player.area ||
+      dist2(player, site.at) > balance.reach
+    ) {
       return false;
     }
 
+    if (!weekend && site.id === pickup) {
+      items.add(item);
+      removeSite(site.id);
+      if (item === "phone") phoneSilent = true;
+      emitAlert("deal", site.label + " collected. " + destination);
+      return false;
+    }
     switch (site.id) {
+      case "car.venue":
+        if (!items.has(item)) lastActionPrompt = task + " first.";
+        else if (npcs.some(watching))
+          lastActionPrompt = "Wait until nobody is watching the car.";
+        else {
+          finishRun(
+            true,
+            "The Great Escape",
+            "Invitation in hand. You caught the wedding car!",
+            "The photographer will have to manage without you.",
+            undefined,
+            "wedding",
+          );
+          return true;
+        }
+        return false;
+      case "clothes.bedroom":
+        items.add("changed");
+        removeSite(site.id);
+        emitAlert("deal", "Out of pyjamas. More convincing, but Appa notices.");
+        return false;
+      case "decoy.study":
+      case "delivery.veranda": {
+        const n =
+          site.kind === "decoy" ? appa : npcs.find((n) => n.id === "watchman");
+        if (n) {
+          n.state = "distracted";
+          n.stateUntil = elapsed + 14;
+          n.goal = null;
+        }
+        removeSite(site.id);
+        emitAlert(
+          "deal",
+          site.kind === "decoy"
+            ? "Appa is checking your open textbook for 14s."
+            : "Watchman is signing for the parcel for 14s.",
+        );
+        return false;
+      }
       case "wallet.laundry":
       case "wallet.study":
         items.add("wallet");
@@ -643,27 +879,41 @@ export function createV2Sim(
       case "key.study":
         items.add("key");
         removeSite(site.id);
-        emitAlert("deal", "Spare key collected — unlocks side gate and terrace latch.", player.area);
+        emitAlert(
+          "deal",
+          "Spare key collected — unlocks side gate and terrace latch.",
+          player.area,
+        );
         return false;
       case "phone.parents":
         items.add("phone");
         phoneSilent = true;
-        if (!arjunAsked) {
+        if (weekend && !hasTicket && !arjunAsked) {
           arjunAsked = true;
           hasTicket = true;
           left = Math.max(0, left - 30);
-          emitAlert("deal", "Called Arjun (-30s, ticket sorted) & switched phone to silent.", player.area);
+          emitAlert(
+            "deal",
+            "Called Arjun (-30s, ticket sorted) & switched phone to silent.",
+            player.area,
+          );
         } else {
           emitAlert("deal", "Phone set to silent mode.", player.area);
         }
         removeSite(site.id);
         return false;
       case "shoes.hall":
+        items.delete("slippers");
         items.add("shoes");
         removeSite(site.id);
-        emitAlert("deal", "Shoes equipped — avoids watchman questions, louder steps.", player.area);
+        emitAlert(
+          "deal",
+          "Shoes equipped — avoids watchman questions, louder steps.",
+          player.area,
+        );
         return false;
       case "slippers.bedroom":
+        items.delete("shoes");
         items.add("slippers");
         removeSite(site.id);
         emitAlert("deal", "Slippers equipped — footsteps halved.", player.area);
@@ -671,16 +921,28 @@ export function createV2Sim(
       case "lunchbox.bedroom":
         items.add("lunchbox");
         removeSite(site.id);
-        emitAlert("deal", "Lunchbox picked up — wash it at the kitchen sink.", player.area);
+        emitAlert(
+          "deal",
+          "Lunchbox picked up — wash it at the kitchen sink.",
+          player.area,
+        );
         return false;
       case "biscuits.kitchen":
+        if (items.has("biscuits")) {
+          lastActionPrompt = "Already carrying biscuits.";
+          return false;
+        }
         items.add("biscuits");
         removeSite(site.id);
         emitAlert("deal", "Extra biscuits packed.", player.area);
         return false;
       case "water.kitchen":
         visitedWater = true;
-        emitAlert("deal", "Filled a glass of water — your kitchen excuse holds up.", player.area);
+        emitAlert(
+          "deal",
+          "Filled a glass of water — your kitchen excuse holds up.",
+          player.area,
+        );
         return false;
       case "sink.kitchen":
         visitedWater = true;
@@ -690,23 +952,34 @@ export function createV2Sim(
           items.add("washed");
           trust = Math.min(100, trust + balance.washTrust);
           for (const n of npcs) n.suspicion = Math.max(0, n.suspicion - 15);
-          emitAlert("deal", "Lunchbox washed (+20 trust, -15 suspicion).", player.area);
+          emitAlert(
+            "deal",
+            "Lunchbox washed (+20 trust, -15 suspicion).",
+            player.area,
+          );
         } else if (washedLunchbox) {
           lastActionPrompt = "Lunchbox already washed.";
         } else {
-          lastActionPrompt = "Bring yesterday's lunchbox from the bedroom first.";
+          lastActionPrompt =
+            "Bring yesterday's lunchbox from the bedroom first.";
         }
         return false;
       case "mixer.kitchen":
+        removeSite(site.id);
         mixerUntil = elapsed + balance.mixer;
-        emitAlert("deal", "Mixer running — kitchen footsteps masked for 8s.", player.area);
+        emitAlert(
+          "deal",
+          "Mixer running — kitchen footsteps masked for 8s.",
+          player.area,
+        );
         return false;
       case "hide.wardrobe":
         hidden = true;
         hiddenSiteId = site.id;
         for (const n of npcs) {
-          if (n.id !== "sibling" && inVisionCone(n, player, house, diff.vision)) {
+          if (watching(n)) {
             n.sawPlayerHideAt = { ...player };
+            n.stateUntil = elapsed + 10;
             n.goal = { ...player };
             n.state = "search";
           }
@@ -726,23 +999,70 @@ export function createV2Sim(
     elapsed += dt;
     left = Math.max(0, left - dt);
 
+    if (!eventStarted && elapsed >= 12 / diff.gain) {
+      eventStarted = true;
+      if (level === "midnight") {
+        darkUntil = elapsed + 12;
+        emitAlert("ring", "Power cut! Short sight for 12s.");
+      }
+      if (level === "function") {
+        emitAlert(
+          "ring",
+          "Delivery at veranda. Sign to distract the watchman.",
+        );
+        for (const n of npcs) if (n.id.startsWith("guest")) n.patrolIndex = 0;
+      }
+      if (level === "invasion")
+        emitAlert("ring", "Tea is brewing. Chithi has her phone out!");
+      if (level === "results")
+        emitAlert(
+          "search",
+          "Appa is checking rooms. Open your study textbook.",
+        );
+      if (level === "home")
+        emitAlert(
+          "deal",
+          "Down to veranda, through booth, then east to Arjun.",
+        );
+      if (level === "wedding")
+        emitAlert("ring", "The car is waiting past the catering lane.");
+      if (weekend)
+        emitAlert(
+          "deal",
+          "Doorbell! Use the veranda delivery to occupy the watchman.",
+        );
+    }
     // Scheduled phone ring event (if not silenced)
-    if (!phoneRang && elapsed >= placement.phoneRingAt) {
+    if (
+      (weekend || level === "midnight") &&
+      !phoneRang &&
+      elapsed >= (weekend ? placement.phoneRingAt : 8)
+    ) {
       phoneRang = true;
       if (!phoneSilent) {
-        emitSound(player, 6, "ring", "Arjun is calling! Your phone rang loudly!");
-        raiseHouseholdOnce("phone_ring", 15);
+        const phone = activeSites.find((s) => s.kind === "phone");
+        if (phone)
+          emitSound(
+            phone.at,
+            7,
+            "ring",
+            "Arjun is calling in the parents’ room!",
+          );
       }
     }
 
-    // Sibling contract expiry / ?demo Chithi buyout
+    // Resolve the warned counteroffer against this run’s single contract.
     if (siblingContract?.status === "active") {
       if (chithiBetrayalAt > 0 && elapsed >= chithiBetrayalAt) {
         chithiBetrayalAt = -1;
         siblingContract.status = "betrayed";
         const appa = npcs.find((n) => n.id === "appa");
         if (appa && appa.state === "distracted") appa.state = "resume";
-        emitAlert("betrayal", "CONTRACT TERMINATED. Chithi offered ₹100.", player.area);
+        emitAlert(
+          "betrayal",
+          "CONTRACT TERMINATED. The family offered ₹100.",
+          player.area,
+        );
       } else if (elapsed >= siblingContract.expiresAt) {
         siblingContract.status = "expired";
         const appa = npcs.find((n) => n.id === "appa");
@@ -764,16 +1084,33 @@ export function createV2Sim(
           npcs.find((n) => n.id === "amma");
         if (responder) {
           responder.goal = { ...rep.place };
-          responder.state = household >= 61 ? "search" : "investigate";
+          responder.state =
+            household >= alertThresholds.search ? "search" : "investigate";
           responder.stateUntil = elapsed + 8.0;
         }
       }
     }
 
     // Footstep sound emission on player travel
-    if (frame.gait !== "idle" && !hidden) {
+    if (frame.gait !== "idle" && !hidden && phase === "playing") {
+      if (
+        frame.gait === "run" &&
+        player.area === "compound" &&
+        !items.has("slippers")
+      ) {
+        if (elapsed >= sprintUntil && level !== "home")
+          emitAlert(
+            "search",
+            "Gate rattles at a sprint. Slow down for 3s or use slippers.",
+          );
+        sprintUntil = elapsed + 3;
+      }
       const baseNoise = balance.noise[frame.gait];
-      const shoeMod = items.has("shoes") ? 1.25 : items.has("slippers") ? 0.5 : 1.0;
+      const shoeMod = items.has("shoes")
+        ? 1.25
+        : items.has("slippers")
+          ? 0.5
+          : 1.0;
       const stepDist = balance.speed[frame.gait] * dt;
       stepAccumulator += stepDist;
       if (stepAccumulator >= 1.0) {
@@ -784,16 +1121,33 @@ export function createV2Sim(
 
     // NPC AI think ticks (0.1s cadence)
     thinkAccumulator += dt;
-    while (thinkAccumulator + 1e-9 >= balance.think) {
+    while (!outcome && thinkAccumulator + 1e-9 >= balance.think) {
       thinkAccumulator -= balance.think;
       tickNpcs(balance.think);
     }
   }
 
   function tickNpcs(dt: number): void {
+    if (elapsed - lastSeen > 4 && household < 100)
+      household = Math.max(0, household - dt);
     for (const npc of npcs) {
       pruneMemories(npc, elapsed);
-      if (npc.id === "sibling") continue;
+      if (activeChoice?.speaker === npc.id) continue;
+      if (passive(npc)) {
+        if (
+          npc.patrol.length > 1 &&
+          stepNpcMovement(npc, npc.patrol[npc.patrolIndex], house, 1.3, dt)
+        )
+          npc.patrolIndex = (npc.patrolIndex + 1) % npc.patrol.length;
+        continue;
+      }
+      if (
+        level === "midnight" &&
+        npc.area !== "compound" &&
+        !npc.goal &&
+        npc.suspicion === 0
+      )
+        continue;
 
       if (npc.state === "distracted") {
         if (elapsed >= npc.stateUntil) npc.state = "resume";
@@ -802,21 +1156,46 @@ export function createV2Sim(
 
       // Dog proximity bark
       if (npc.id === "dog") {
-        if (!dogQuieted && !hidden && npc.area === player.area && dist2(npc.pos, player) <= 2.5) {
-          emitSound({ area: npc.area, x: npc.pos.x, y: npc.pos.y }, 7, "bark", "Dog barked at your approach!");
-          npc.suspicion = Math.min(100, npc.suspicion + 15 * diff.gain);
+        dogQuieted = false;
+        if (
+          npc.patrol.length > 1 &&
+          stepNpcMovement(npc, npc.patrol[npc.patrolIndex], house, 1.6, dt)
+        )
+          npc.patrolIndex = (npc.patrolIndex + 1) % npc.patrol.length;
+        if (
+          elapsed - lastBark >= 4 &&
+          !hidden &&
+          npc.area === player.area &&
+          !house.floors[npc.area]!.blocked(npc.pos, player, "sight") &&
+          dist2(npc.pos, player) <= 2.5
+        ) {
+          lastBark = elapsed;
+          emitSound(
+            { area: npc.area, x: npc.pos.x, y: npc.pos.y },
+            7,
+            "bark",
+            "Dog barked at your approach!",
+          );
+          npc.suspicion = Math.min(100, npc.suspicion + 5 * diff.gain);
           raiseHouseholdOnce(`dog_bark:${Math.floor(elapsed / 4)}`, 14);
         }
         continue;
       }
 
       const seesPlayer =
-        (!hidden || (npc.sawPlayerHideAt && dist2(npc.pos, npc.sawPlayerHideAt) <= 1.5)) &&
-        inVisionCone(npc, player, house, diff.vision);
+        (!hidden ||
+          (npc.sawPlayerHideAt &&
+            dist2(npc.pos, npc.sawPlayerHideAt) <= 1.5)) &&
+        inVisionCone(npc, player, house, vision());
 
       if (seesPlayer) {
+        lastSeen = elapsed;
         npc.quietSeconds = 0;
-
+        if (
+          (npc.state === "routine" || npc.state === "resume") &&
+          npc.suspicion < 1
+        )
+          emitAlert("spotted", npc.id + " spotted you. Break sight!");
         // Check remembered water excuse contradiction (Appa remembers 45s!)
         if (
           npc.id === "appa" &&
@@ -825,6 +1204,7 @@ export function createV2Sim(
           !visitedWater &&
           items.has("shoes")
         ) {
+          waterExcuseWitness = "";
           npc.suspicion = Math.min(100, npc.suspicion + 35 * diff.gain);
           raiseHouseholdOnce("water_contradiction", 28);
           addMemory(
@@ -845,11 +1225,18 @@ export function createV2Sim(
             );
             return;
           }
-          emitAlert("spotted", "Appa noticed your shoes after the water excuse!", npc.area);
+          emitAlert(
+            "spotted",
+            "Appa noticed your shoes after the water excuse!",
+            npc.area,
+          );
         }
 
         // Chithi / Neighbour queue a 2-second delayed report
-        if (npc.id === "chithi" || npc.id === "neighbour") {
+        if (
+          (npc.id === "chithi" || npc.id === "neighbour") &&
+          npc.suspicion >= 8
+        ) {
           queueReport(
             `sighting:${npc.id}:${Math.floor(elapsed / 6)}`,
             npc.id,
@@ -860,19 +1247,58 @@ export function createV2Sim(
         }
 
         // Continuous suspicion gain
-        const rate = (items.has("shoes") ? 14 : 10) * diff.gain;
+        const rate =
+          (items.has("shoes") ? 16 : 12) *
+          diff.gain *
+          (permission && household < alertThresholds.lockdown ? 0.3 : 1) *
+          (items.has("changed") ? (npc.id === "appa" ? 1.3 : 0.7) : 1);
+        npc.stateUntil = elapsed + 5 * diff.gain;
+        if (
+          npc.suspicion >= alertThresholds.question &&
+          elapsed > nextQuestion &&
+          npc.id === "appa" &&
+          !permission &&
+          !activeChoice &&
+          dist2(npc.pos, player) <= 1.5
+        ) {
+          nextQuestion = elapsed + 18;
+          handleUseSite("appa");
+        }
+        if (
+          npc.suspicion >= alertThresholds.investigate &&
+          !npc.memories.some((m) => m.incidentId === "warning") &&
+          !["chithi", "neighbour"].includes(npc.id)
+        ) {
+          addMemory(
+            npc,
+            "warning",
+            "Watched a suspicious crossing",
+            elapsed,
+            player,
+            10,
+          );
+          emitAlert("search", npc.id + " is calling home. Leave sight!");
+          queueReport(
+            npc.id + elapsed,
+            npc.id,
+            npc.id + " reported your crossing in " + player.area,
+            player,
+            22,
+          );
+        }
         npc.suspicion = Math.min(100, npc.suspicion + rate * dt);
         peak = Math.max(peak, npc.suspicion);
         npc.goal = { ...player };
-        if (npc.suspicion >= 61) npc.state = "search";
-        else if (npc.suspicion >= 21) npc.state = "investigate";
+        if (npc.suspicion >= alertThresholds.search) npc.state = "search";
+        else if (npc.suspicion >= alertThresholds.investigate)
+          npc.state = "investigate";
         else npc.state = "notice";
 
         if (npc.suspicion >= 100) {
           finishRun(
             false,
             "The Prisoner",
-            `${npc.id.charAt(0).toUpperCase() + npc.id.slice(1)} caught you in ${player.area}.`,
+            `You stayed in sight too long near the ${house.floors[player.area]!.roomAt(player).toLowerCase()}.`,
             "Break line of sight, use cover, or distract observers before crossing.",
             npc.id,
           );
@@ -890,7 +1316,12 @@ export function createV2Sim(
       if (npc.goal && (npc.state === "investigate" || npc.state === "search")) {
         const arrived = stepNpcMovement(npc, npc.goal, house, 2.4, dt);
         if (arrived || elapsed >= npc.stateUntil) {
-          if (npc.sawPlayerHideAt && hidden && dist2(npc.pos, npc.sawPlayerHideAt) <= 1.5) {
+          if (
+            npc.sawPlayerHideAt &&
+            hidden &&
+            npc.area === player.area &&
+            dist2(npc.pos, npc.sawPlayerHideAt) <= 1.5
+          ) {
             finishRun(
               false,
               "The Prisoner",
@@ -903,7 +1334,7 @@ export function createV2Sim(
           npc.goal = null;
           npc.state = "resume";
         }
-      } else if (npc.patrol.length > 1) {
+      } else if (!seesPlayer && npc.patrol.length > 1) {
         const target = npc.patrol[npc.patrolIndex % npc.patrol.length];
         const arrived = stepNpcMovement(npc, target, house, 1.8, dt);
         if (arrived) {
@@ -922,6 +1353,16 @@ export function createV2Sim(
   }
 
   function buildTasks(): Task[] {
+    if (!weekend)
+      return [
+        { id: item, label: task, done: items.has(item), optional: false },
+        {
+          id: "exit",
+          label: destination,
+          done: !!outcome?.won,
+          optional: false,
+        },
+      ];
     return [
       {
         id: "ticket",
@@ -964,16 +1405,30 @@ export function createV2Sim(
         area: n.area,
         pos: { x: n.pos.x, y: n.pos.y },
         facingDeg: n.facingDeg,
-        state: n.state,
+        state:
+          activeChoice?.speaker === n.id
+            ? "question"
+            : level === "midnight" &&
+                n.area !== "compound" &&
+                !n.goal &&
+                !n.suspicion
+              ? "asleep"
+              : n.state,
         suspicion: n.suspicion,
       })),
-      objective:
-        !hasTicket
+      objective: !weekend
+        ? items.has(item)
+          ? destination
+          : task
+        : !hasTicket
           ? placement.walletClue
           : permission
             ? "Permission granted — cross the main gate"
             : "Reach the main or side gate",
-      prompt: phase === "choice" && activeChoice ? activeChoice.prompt : lastActionPrompt,
+      prompt:
+        phase === "choice" && activeChoice
+          ? activeChoice.prompt
+          : lastActionPrompt,
       choices:
         phase === "choice" && activeChoice
           ? activeChoice.choices.map((c) => ({ ...c }))
@@ -985,6 +1440,9 @@ export function createV2Sim(
       ending,
       tip,
       run: {
+        speaker: activeChoice?.speaker,
+        sight: vision(),
+        seed: config.seed,
         area: player.area,
         player: { ...player },
         household,
@@ -998,7 +1456,8 @@ export function createV2Sim(
         outcome: outcome ? { ...outcome } : undefined,
       },
     };
-    return structuredClone(view);
+    if (view.run.outcome) Object.freeze(view.run.outcome);
+    return Object.freeze(view);
   }
 
   let current: CampaignView = buildView();
@@ -1017,91 +1476,106 @@ export function createV2Sim(
       return current;
     }
 
-    const action = frame.actions[0];
+    if (
+      frame.actions.length ||
+      elapsed >= promptUntil ||
+      (frame.gait !== "idle" && dist2(frame.player, player) > 0)
+    )
+      lastActionPrompt = "";
+    if (frame.actions.length) promptUntil = elapsed + 2;
+    const valid = frame.area === player.area;
+    const action = valid ? frame.actions[0] : undefined;
 
     // Dialogue choice state: runs on game time with visible response window & neutral timeout!
     if (phase === "choice" && activeChoice) {
       if (action) {
         handleChoiceAction(action);
-      } else if (frame.dt > 0) {
-        elapsed += frame.dt;
-        left = Math.max(0, left - frame.dt);
+      }
+      if (activeChoice && frame.dt > 0) {
         activeChoice.remainingSeconds -= frame.dt;
         if (activeChoice.remainingSeconds <= 0) {
           // Neutral timeout: adds suspicion & releases movement (NO instant loss for silence!)
           const sp = npcs.find((n) => n.id === activeChoice?.speaker);
           if (sp) sp.suspicion = Math.min(95, sp.suspicion + 15 * diff.gain);
           raiseHouseholdOnce(`timeout_q:${Math.floor(elapsed)}`, 12);
-          emitAlert("spotted", "You hesitated too long to answer.", player.area);
+          emitAlert(
+            "spotted",
+            "You hesitated too long to answer.",
+            player.area,
+          );
           activeChoice = null;
           phase = "playing";
         }
       }
-      // Resolve capture/timeout on tie
-      if ((phase as string) !== "result") {
-        if (household >= 100 || maxSuspicion() >= 100) {
-          finishRun(
-            false,
-            "The Prisoner",
-            "Household alert hit 100% — Family Meeting convened.",
-            "Lower suspicion before crossing watched rooms.",
-          );
-        } else if (left <= 0) {
-          finishRun(
-            false,
-            "Too Late",
-            "5:45 PM passed before you reached the street.",
-            "Take the utility stairs or call Arjun to save time.",
-          );
+      advanceWorld({ ...frame, gait: "idle" });
+    } else {
+      const floor = house.floors[player.area];
+      if (!hidden && floor && valid) {
+        const nextPt = { x: frame.player.x, y: frame.player.y };
+        const moveDist = dist2(player, nextPt);
+        if (
+          moveDist > 0 &&
+          frame.gait !== "idle" &&
+          moveDist <= balance.speed[frame.gait] * frame.dt + 1e-7 &&
+          floor.stepOK(player, nextPt)
+        ) {
+          distanceWalked += moveDist;
+          player = { area: player.area, x: nextPt.x, y: nextPt.y };
         }
       }
-      current = buildView();
-      return current;
-    }
 
-    // 1. Validate movement on current floor (reject illegal steps, stale area, or hidden)
-    const floor = house.floors[player.area];
-    if (
-      !hidden &&
-      floor &&
-      (!frame.area || frame.area === player.area)
-    ) {
-      const nextPt = { x: frame.player.x, y: frame.player.y };
-      const moveDist = dist2(player, nextPt);
-      if (moveDist > 0 && floor.stepOK(player, nextPt)) {
-        distanceWalked += moveDist;
-        player = { area: player.area, x: nextPt.x, y: nextPt.y };
+      let exit: string | undefined;
+      if (action?.type === "travel" || action?.type === "use") {
+        const pool = hidden
+          ? activeSites.filter((s) => s.id === hiddenSiteId)
+          : [...activeSites, ...travel, ...actorSites(npcs)];
+        const target = nearestTarget(house, player, pool);
+        if (
+          target &&
+          target.id === action.id &&
+          (target.kind === "travel") === (action.type === "travel")
+        ) {
+          if (action.type === "travel") handleTravel(action.id);
+          else if (["gate.main", "gate.side", "car.venue"].includes(action.id))
+            exit = action.id;
+          else handleUseSite(action.id);
+        }
       }
+      if (frame.dt > 0)
+        advanceWorld(
+          action?.type === "travel" || !valid
+            ? { ...frame, gait: "idle" }
+            : frame,
+        );
+      if (
+        exit &&
+        !outcome &&
+        household < 100 &&
+        maxSuspicion() < 100 &&
+        left > 1e-8
+      )
+        handleUseSite(exit);
     }
-
-    // 2. Single action validation (travel or use)
-    let exited = false;
-    if (action?.type === "travel") {
-      handleTravel(action.id);
-    } else if (action?.type === "use") {
-      exited = handleUseSite(action.id);
-    }
-
-    // 3. Advance world simulation if still playing
-    if (phase === "playing" && !exited && frame.dt > 0) {
-      advanceWorld(frame);
-    }
-
     // 4. Tie-break order: capture -> deadline -> exit
-    if ((phase as string) !== "result") {
+    if (!outcome) {
       if (household >= 100 || maxSuspicion() >= 100) {
         finishRun(
           false,
           "The Prisoner",
-          "Household alert hit 100% — Family Meeting convened.",
-          "Break sightlines and avoid carrying shoes past Appa after a water excuse.",
+          household >= 100
+            ? "Too many reports. Family meeting in the hall."
+            : "You stayed in sight too long.",
+          "Break sight behind furniture and wait for the patrol to move on.",
+          npcs.find((n) => n.suspicion >= 100)?.id,
         );
-      } else if (left <= 0) {
+      } else if (left <= 1e-8) {
         finishRun(
           false,
           "Too Late",
-          "5:45 PM passed before you reached the street.",
-          "Grab the wallet early or call Arjun to save time.",
+          "Time ran out. " + destination + " next time.",
+          weekend
+            ? "Grab the wallet early or call Arjun to save time."
+            : task + " first, then head straight outside.",
         );
       }
     }

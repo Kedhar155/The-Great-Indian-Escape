@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { balance, weekend } from "../../src/shared/config";
-import type { Config, Frame, Grid, Point } from "../../src/shared/types";
+import type { LegacyConfig as Config, Frame, Grid, Point } from "../../src/shared/types";
 import { activeContract, applyBuyout } from "../../src/sim/contract";
 import {
   applyDecision,

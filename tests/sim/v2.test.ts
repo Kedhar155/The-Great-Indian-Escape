@@ -51,7 +51,7 @@ describe("P2 v2 multi-floor deterministic simulation", () => {
         v = stepN(sim, 30, {
           area: start.area,
           player: { x: start.x + 0.5, y: start.y },
-          gait: "walk",
+          gait: "run",
           actions: [],
         });
         return { ...v, runId: "NORMALIZED" };
@@ -119,9 +119,9 @@ describe("P2 v2 multi-floor deterministic simulation", () => {
       // Stale area input rejected
       let v = sim.step({
         area: "ground",
-        dt: 0.1,
+        dt: 1,
         player: { x: 4, y: 4 },
-        gait: "walk",
+        gait: "run",
         actions: [],
       });
       expect(v.run?.area).toBe("first");
@@ -130,9 +130,9 @@ describe("P2 v2 multi-floor deterministic simulation", () => {
       // Locked link denied without spare key
       v = sim.step({
         area: "first",
-        dt: 0.1,
+        dt: 1,
         player: { x: 1, y: 2 },
-        gait: "walk",
+        gait: "run",
         actions: [{ type: "travel", id: "stairs.locked" }],
       });
       expect(v.run?.area).toBe("first");
@@ -141,18 +141,18 @@ describe("P2 v2 multi-floor deterministic simulation", () => {
       // Hide in wardrobe -> movement blocked until leaving cover
       v = sim.step({
         area: "first",
-        dt: 0.1,
+        dt: 1,
         player: { x: 1, y: 1 },
-        gait: "walk",
+        gait: "run",
         actions: [{ type: "use", id: "hide.wardrobe" }],
       });
       expect(v.run?.hidden).toBe(true);
 
       v = sim.step({
         area: "first",
-        dt: 0.1,
+        dt: 1,
         player: { x: 3, y: 3 },
-        gait: "walk",
+        gait: "run",
         actions: [],
       });
       expect(v.run?.player).toEqual({ area: "first", x: 1, y: 1 });
@@ -178,9 +178,9 @@ describe("P2 v2 multi-floor deterministic simulation", () => {
       // Pick up spare key on first floor (2,1)
       let v = sim.step({
         area: "first",
-        dt: 0.1,
+        dt: 1,
         player: { x: 2, y: 1 },
-        gait: "walk",
+        gait: "run",
         actions: [{ type: "use", id: "key.study" }],
       });
       expect(v.items).toContain("key");
@@ -188,9 +188,9 @@ describe("P2 v2 multi-floor deterministic simulation", () => {
       // Travel downstairs via stairs.main.down (4,4) -> ground (1,1)
       v = sim.step({
         area: "first",
-        dt: 0.1,
+        dt: 1,
         player: { x: 4, y: 4 },
-        gait: "walk",
+        gait: "run",
         actions: [{ type: "travel", id: "stairs.main.down" }],
       });
       expect(v.run?.area).toBe("ground");
@@ -198,9 +198,9 @@ describe("P2 v2 multi-floor deterministic simulation", () => {
       // Cold gate attempt without wallet/ticket MUST be denied
       v = sim.step({
         area: "ground",
-        dt: 0.1,
+        dt: 1,
         player: { x: 4, y: 4 },
-        gait: "walk",
+        gait: "run",
         actions: [{ type: "use", id: "gate.side" }],
       });
       expect(v.phase).toBe("playing");
@@ -209,9 +209,9 @@ describe("P2 v2 multi-floor deterministic simulation", () => {
       // Talk to Appa -> let 8s response window expire cleanly (adds suspicion, releases movement, no instant loss!)
       v = sim.step({
         area: "ground",
-        dt: 0.1,
+        dt: 0.6,
         player: { x: 2, y: 2 },
-        gait: "walk",
+        gait: "run",
         actions: [{ type: "use", id: "appa" }],
       });
       expect(v.phase).toBe("choice");
@@ -224,18 +224,18 @@ describe("P2 v2 multi-floor deterministic simulation", () => {
       // Collect wallet at (3,2) -> ticket secured -> cross side gate with biscuits + key -> WIN!
       v = sim.step({
         area: "ground",
-        dt: 0.1,
+        dt: 1,
         player: { x: 3, y: 2 },
-        gait: "walk",
+        gait: "run",
         actions: [{ type: "use", id: "wallet.laundry" }],
       });
       expect(v.items).toContain("wallet");
 
       v = sim.step({
         area: "ground",
-        dt: 0.1,
+        dt: 1,
         player: { x: 4, y: 4 },
-        gait: "walk",
+        gait: "run",
         actions: [{ type: "use", id: "gate.side" }],
       });
       expect(v.phase).toBe("result");
@@ -265,38 +265,38 @@ describe("P2 v2 multi-floor deterministic simulation", () => {
       // Grab lunchbox on first floor, travel down, wash at sink (+20 trust -> 60), ask Amma -> permission!
       let v = sim.step({
         area: "first",
-        dt: 0.1,
+        dt: 1,
         player: { x: 1, y: 2 },
-        gait: "walk",
+        gait: "run",
         actions: [{ type: "use", id: "lunchbox.bedroom" }],
       });
       v = sim.step({
         area: "first",
-        dt: 0.1,
+        dt: 1,
         player: { x: 4, y: 4 },
-        gait: "walk",
+        gait: "run",
         actions: [{ type: "travel", id: "stairs.main.down" }],
       });
       v = sim.step({
         area: "ground",
-        dt: 0.1,
+        dt: 1,
         player: { x: 4, y: 1 },
-        gait: "walk",
+        gait: "run",
         actions: [{ type: "use", id: "sink.kitchen" }],
       });
       expect(v.trust).toBe(60);
 
       v = sim.step({
         area: "ground",
-        dt: 0.1,
+        dt: 1,
         player: { x: 4, y: 2 },
-        gait: "walk",
+        gait: "run",
         actions: [{ type: "use", id: "amma" }],
       });
       expect(v.phase).toBe("choice");
       v = sim.step({
         area: "ground",
-        dt: 0.1,
+        dt: 1,
         player: { x: 4, y: 2 },
         gait: "idle",
         actions: [{ type: "choice", id: "promise" }],
@@ -306,16 +306,16 @@ describe("P2 v2 multi-floor deterministic simulation", () => {
       // Grab wallet & exit via main gate with permission
       v = sim.step({
         area: "ground",
-        dt: 0.1,
+        dt: 1,
         player: { x: 3, y: 2 },
-        gait: "walk",
+        gait: "run",
         actions: [{ type: "use", id: "wallet.laundry" }],
       });
       v = sim.step({
         area: "ground",
-        dt: 0.1,
+        dt: 1,
         player: { x: 1, y: 4 },
-        gait: "walk",
+        gait: "run",
         actions: [{ type: "use", id: "gate.main" }],
       });
       expect(v.phase).toBe("result");
@@ -348,7 +348,7 @@ describe("P2 v2 multi-floor deterministic simulation", () => {
       area: "first",
       dt: 10,
       player: { x: 2, y: 2 },
-      gait: "walk",
+      gait: "run",
       actions: [],
     });
     expect(after).toEqual(v);

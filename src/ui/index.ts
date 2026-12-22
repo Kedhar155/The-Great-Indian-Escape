@@ -12,7 +12,7 @@
  * - Deduplicates alerts/cues strictly by (runId, alertId); resets prompts, toasts, focus, and transient audio on new run.
  */
 
-import type { Command, Config, View } from "../shared/types";
+import type { Command, View } from "../shared/types";
 import { weekend } from "../shared/config";
 import { GameAudioManager } from "./audio";
 import {
@@ -87,9 +87,11 @@ function formatSecondsMMSS(sec: number): string {
 }
 
 function detectSpeakerId(view: View | V2View): string {
+  if (view.run?.speaker) return view.run.speaker;
   if (view.choices.some((c) => c.id === "promise")) return "amma";
   if (view.choices.some((c) => c.id === "hire")) return "sibling";
-  const text = `${view.prompt} ${view.choices.map((c) => c.label).join(" ")}`.toLowerCase();
+  const text =
+    `${view.prompt} ${view.choices.map((c) => c.label).join(" ")}`.toLowerCase();
   if (text.includes("watchman")) return "watchman";
   if (text.includes("paati")) return "paati";
   if (text.includes("dog")) return "dog";
@@ -103,7 +105,12 @@ function detectSpeakerId(view: View | V2View): string {
     return "sibling";
   }
   if (text.includes("chithi")) return "chithi";
-  if (text.includes("appa") || text.includes("marks") || text.includes("shoes") || text.includes("water?")) {
+  if (
+    text.includes("appa") ||
+    text.includes("marks") ||
+    text.includes("shoes") ||
+    text.includes("water?")
+  ) {
     return "appa";
   }
   if (
@@ -117,7 +124,11 @@ function detectSpeakerId(view: View | V2View): string {
   return "appa";
 }
 
-function parsePromptParts(raw: string): { key: string | null; main: string; sub: string } {
+function parsePromptParts(raw: string): {
+  key: string | null;
+  main: string;
+  sub: string;
+} {
   const trimmed = raw.trim();
   if (!trimmed) return { key: null, main: "", sub: "" };
   const hasE = trimmed.startsWith("E  ") || trimmed.startsWith("[E]");
@@ -145,8 +156,8 @@ export function mountUI(
   ensureUIStyles(document);
 
   const store = new ProgressStore({
-    storage: options?.storage,
-    campaignMode: options?.campaignMode ?? "slice",
+    ...(options?.storage !== undefined ? { storage: options.storage } : {}),
+    campaignMode: options?.campaignMode ?? "complete",
   });
   const audio = new GameAudioManager();
 
@@ -166,9 +177,11 @@ export function mountUI(
   root.replaceChildren(shell);
 
   // Selection state — strictly independent from active live run
-  let selectedChapter: V2Level = store.isChapterUnlocked(initialPrefs.selectedChapter)
+  let selectedChapter: V2Level = store.isChapterUnlocked(
+    initialPrefs.selectedChapter,
+  )
     ? initialPrefs.selectedChapter
-    : store.getUnlockedChapters()[0] ?? "weekend";
+    : (store.getUnlockedChapters()[0] ?? "weekend");
   let selectedDifficulty: V2Difficulty = initialPrefs.selectedDifficulty;
   let activeRunChapter: V2Level = selectedChapter;
   let activeRunDifficulty: V2Difficulty = selectedDifficulty;
@@ -219,6 +232,7 @@ export function mountUI(
   let lastHudStamp = "";
   let lastDialogStamp = "";
   let lastModalStamp = "";
+  let recordedRun = "";
   let lastResultStamp = "";
   let lastTickSoundSec = -1;
 
@@ -304,13 +318,19 @@ export function mountUI(
     send({ type: "pause" });
   });
 
-  statusCluster.append(householdPill, cashPill, permPill, hudMuteBtn, hudPauseBtn);
+  statusCluster.append(
+    householdPill,
+    cashPill,
+    permPill,
+    hudMuteBtn,
+    hudPauseBtn,
+  );
   hudTop.append(objectiveBox, deadlineBox, statusCluster);
 
   const hidingBanner = el(
     "div",
     "pd-hiding-banner",
-    "HIDING IN COVER — Press E or move to leave",
+    "HIDING IN COVER — Press E to leave",
   );
   hidingBanner.hidden = true;
 
@@ -333,7 +353,10 @@ export function mountUI(
 
   const trustRow = el("div", "pd-trust-row");
   const trustLabel = el("div", "pd-trust-label");
-  trustLabel.append(img("/ui/icons/status-trust.svg", ""), el("span", "", "TRUST"));
+  trustLabel.append(
+    img("/ui/icons/status-trust.svg", ""),
+    el("span", "", "TRUST"),
+  );
   const trustValText = el("span", "", "40");
   trustValText.style.fontFamily = "var(--pd-font-mono)";
   trustValText.style.fontSize = "0.78rem";
@@ -344,7 +367,13 @@ export function mountUI(
   const trustFill = el("div", "pd-bar-fill pd-bar-fill--trust");
   trustTrack.append(trustFill);
 
-  metersPanel.append(suspHeader, suspTrack, observerStrip, trustRow, trustTrack);
+  metersPanel.append(
+    suspHeader,
+    suspTrack,
+    observerStrip,
+    trustRow,
+    trustTrack,
+  );
 
   const promptBox = el("div", "pd-prompt-box");
   promptBox.hidden = true;
@@ -390,7 +419,9 @@ export function mountUI(
   );
 
   function syncMuteIcons(muted: boolean): void {
-    const src = muted ? "/ui/icons/status-audio-off.svg" : "/ui/icons/status-audio-on.svg";
+    const src = muted
+      ? "/ui/icons/status-audio-off.svg"
+      : "/ui/icons/status-audio-on.svg";
     hudMuteImg.src = src;
     hudMuteBtn.setAttribute("aria-pressed", String(muted));
     hudMuteBtn.title = muted ? "Unmute Audio" : "Mute Audio";
@@ -398,19 +429,16 @@ export function mountUI(
   syncMuteIcons(audio.isMuted());
 
   function sendV2(cmd: V2Command): void {
-    send(cmd as Command);
+    send(cmd);
   }
 
   function buildChosenConfig(): V2Config {
-    const hasDemo =
-      typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).has("demo");
     return {
       runId: selectedChapter,
       seed: weekend.seed,
       level: selectedChapter,
       difficulty: selectedDifficulty,
-      demo: hasDemo,
+      demo: false,
     };
   }
 
@@ -447,7 +475,10 @@ export function mountUI(
     hudLayer.removeAttribute("data-cinematic");
     cashPill.removeAttribute("data-flash");
     cashPill.querySelector(".pd-cash-delta")?.remove();
-    if (document.activeElement instanceof HTMLElement && shell.contains(document.activeElement)) {
+    if (
+      document.activeElement instanceof HTMLElement &&
+      shell.contains(document.activeElement)
+    ) {
       document.activeElement.blur();
     }
     audio.resetTransientAudio();
@@ -494,7 +525,7 @@ export function mountUI(
       el(
         "div",
         "pd-opening-time",
-        `SATURDAY • 5:30 PM • ${chapter.title.toUpperCase()} (${diff.label.toUpperCase()})`,
+        `SATURDAY • ${selectedChapter === "midnight" ? "MIDNIGHT" : "5:30 PM"} • ${chapter.title.toUpperCase()} (${diff.label.toUpperCase()})`,
       ),
     );
 
@@ -521,7 +552,11 @@ export function mountUI(
 
     const mission = el("div", "pd-opening-mission");
     mission.append(
-      el("div", "pd-opening-mission-label", `DESTINATION • ${chapter.destination.toUpperCase()}`),
+      el(
+        "div",
+        "pd-opening-mission-label",
+        `DESTINATION • ${chapter.destination.toUpperCase()}`,
+      ),
       el("div", "pd-opening-mission-goal", chapter.objective.toUpperCase()),
     );
 
@@ -533,7 +568,11 @@ export function mountUI(
       audio.playUI("back");
       openCampaignSelect();
     });
-    const goBtn = el("button", "pd-btn pd-btn--primary", "ENTER BEDROOM  ↵");
+    const goBtn = el(
+      "button",
+      "pd-btn pd-btn--primary",
+      selectedChapter === "wedding" ? "ENTER VENUE  ↵" : "ENTER BEDROOM  ↵",
+    );
     goBtn.type = "button";
     goBtn.addEventListener("click", commitStartFromOpening);
     actions.append(backBtn, goBtn);
@@ -665,7 +704,11 @@ export function mountUI(
     panel.append(diffSection);
 
     const footer = el("div", "pd-result-actions");
-    const startBtn = el("button", "pd-btn pd-btn--primary", "CONTINUE TO ARJUN  ↵");
+    const startBtn = el(
+      "button",
+      "pd-btn pd-btn--primary",
+      "CONTINUE TO ARJUN  ↵",
+    );
     startBtn.type = "button";
     startBtn.addEventListener("click", openArjunIntro);
     footer.append(startBtn);
@@ -696,17 +739,20 @@ export function mountUI(
     const content = el("div", "pd-title-content");
 
     const topbar = el("div", "pd-title-topbar");
-    topbar.append(
-      el("div", "pd-dossier-tag", "SATURDAY • 5:30 PM • DOMESTIC DOSSIER"),
-    );
+    topbar.append(el("div", "pd-dossier-tag", "SATURDAY • DOMESTIC DOSSIER"));
 
     const topActions = el("div", "pd-title-top-actions");
     const muteBtn = el("button", "pd-icon-btn");
     muteBtn.type = "button";
-    muteBtn.setAttribute("aria-label", audio.isMuted() ? "Unmute Audio" : "Mute Audio");
+    muteBtn.setAttribute(
+      "aria-label",
+      audio.isMuted() ? "Unmute Audio" : "Mute Audio",
+    );
     muteBtn.append(
       img(
-        audio.isMuted() ? "/ui/icons/status-audio-off.svg" : "/ui/icons/status-audio-on.svg",
+        audio.isMuted()
+          ? "/ui/icons/status-audio-off.svg"
+          : "/ui/icons/status-audio-on.svg",
         "",
       ),
     );
@@ -724,13 +770,17 @@ export function mountUI(
 
     const main = el("div", "pd-title-main");
     main.append(
-      img("/ui/logo-full.svg", "Permission Denied — The Great Indian Escape", "pd-title-logo"),
+      img(
+        "/ui/logo-full.svg",
+        "Permission Denied — The Great Indian Escape",
+        "pd-title-logo",
+      ),
     );
 
     const teaser = el("div", "pd-phone-teaser");
     const teaserBody = el("div");
     teaserBody.append(
-      el("div", "pd-phone-meta", "ARJUN • 5:30 PM • 12% BATTERY"),
+      el("div", "pd-phone-meta", "ARJUN • 12% BATTERY"),
       el("div", "pd-phone-msg", `“${ch.arjunMessage}”`),
     );
     teaser.append(teaserBody);
@@ -769,7 +819,10 @@ export function mountUI(
       const btn = el("button", "pd-menu-item");
       btn.type = "button";
       btn.setAttribute("data-selected", String(idx === menuSelectionIndex));
-      btn.append(el("span", "", item.label), el("span", "pd-menu-hint", item.hint));
+      btn.append(
+        el("span", "", item.label),
+        el("span", "pd-menu-hint", item.hint),
+      );
       btn.addEventListener("pointerenter", () => {
         if (menuSelectionIndex !== idx) {
           menuSelectionIndex = idx;
@@ -798,7 +851,10 @@ export function mountUI(
       wrap.append(el("span", "pd-kbd", k), el("span", "", ` ${d}`));
       kbd.append(wrap);
     }
-    footer.append(kbd, el("span", "", `${ch.title.toUpperCase()} • ${diff.label.toUpperCase()}`));
+    footer.append(
+      kbd,
+      el("span", "", `${ch.title.toUpperCase()} • ${diff.label.toUpperCase()}`),
+    );
 
     content.append(topbar, main, footer);
     titleLayer.append(scrim, content);
@@ -838,7 +894,10 @@ export function mountUI(
   function renderShowpieceDOM(): void {
     showpieceStage.replaceChildren();
     if (!showpiece) return;
-    const card = el("div", `pd-showpiece-card pd-showpiece-card--${showpiece.kind}`);
+    const card = el(
+      "div",
+      `pd-showpiece-card pd-showpiece-card--${showpiece.kind}`,
+    );
     card.append(img(showpiece.icon, "", "pd-showpiece-icon"));
 
     const body = el("div", "pd-showpiece-body");
@@ -847,7 +906,8 @@ export function mountUI(
       el("div", "pd-showpiece-detail", showpiece.detail),
     );
     card.append(body);
-    if (showpiece.stamp) card.append(img(showpiece.stamp, "", "pd-showpiece-stamp"));
+    if (showpiece.stamp)
+      card.append(img(showpiece.stamp, "", "pd-showpiece-stamp"));
     card.append(el("div", "pd-showpiece-sweep"));
     showpieceStage.append(card);
   }
@@ -936,7 +996,10 @@ export function mountUI(
         toastChanged = true;
       }
     }
-    if (toastChanged || activeToasts.some((t) => t.expiresAt <= performance.now())) {
+    if (
+      toastChanged ||
+      activeToasts.some((t) => t.expiresAt <= performance.now())
+    ) {
       renderToastsDOM();
     }
   }
@@ -950,7 +1013,9 @@ export function mountUI(
     const clock = formatDeadlineClocks(view.left, totalDuration);
     const wholeSec = Math.ceil(Math.max(0, view.left));
     const suspRounded = Math.ceil(Math.max(0, Math.min(100, view.suspicion)));
-    const householdVal = v2 ? Math.ceil(Math.max(0, Math.min(100, view.run.household))) : suspRounded;
+    const householdVal = v2
+      ? Math.ceil(Math.max(0, Math.min(100, view.run.household)))
+      : suspRounded;
 
     // Brief floor change banner when area changes in v2
     if (v2 && lastArea !== null && view.run.area !== lastArea) {
@@ -979,7 +1044,11 @@ export function mountUI(
       const diff = view.cash - lastCash;
       cashPill.setAttribute("data-flash", diff < 0 ? "spend" : "gain");
       cashPill.querySelector(".pd-cash-delta")?.remove();
-      const delta = el("span", "pd-cash-delta", `${diff > 0 ? "+" : ""}₹${diff}`);
+      const delta = el(
+        "span",
+        "pd-cash-delta",
+        `${diff > 0 ? "+" : ""}₹${diff}`,
+      );
       cashPill.append(delta);
       if (cashFlashTimer) clearTimeout(cashFlashTimer);
       cashFlashTimer = setTimeout(() => {
@@ -1006,7 +1075,11 @@ export function mountUI(
       view.phase,
       view.items,
       v2 ? [view.run.area, view.run.hidden, view.run.tasks] : null,
-      view.actors.map((a) => [a.id, Math.ceil(a.suspicion), a.state, a.area ?? null]),
+      view.actors
+        .filter(
+          (a) => !a.id.startsWith("guest") && (!v2 || a.area === view.run.area),
+        )
+        .map((a) => [a.id, Math.ceil(a.suspicion), a.state, a.area ?? null]),
     ]);
     if (stamp === lastHudStamp && !hudLayer.hidden) return;
     lastHudStamp = stamp;
@@ -1016,13 +1089,17 @@ export function mountUI(
     hudLayer.setAttribute("data-choice-open", String(view.phase === "choice"));
 
     // Top Left: Area + Task + Optional Checklist
-    areaChip.textContent = v2 ? AREA_LABELS[view.run.area].toUpperCase() : "APARTMENT";
-    objectiveText.textContent = view.objective || "Reach the apartment gate before 5:45 PM";
+    areaChip.textContent = v2
+      ? AREA_LABELS[view.run.area].toUpperCase()
+      : "APARTMENT";
+    objectiveText.textContent =
+      view.objective || "Reach the apartment gate before 5:45 PM";
 
     taskList.replaceChildren();
     if (v2 && view.run.tasks.length > 0) {
       taskList.hidden = false;
       for (const task of view.run.tasks) {
+        if (task.label === view.objective) continue;
         const li = el(
           "li",
           "pd-task-item",
@@ -1037,7 +1114,8 @@ export function mountUI(
 
     // Top Center: Clock
     deadlineBox.setAttribute("data-urgency", clock.urgency);
-    deadlineFictional.textContent = clock.fictionalClock;
+    deadlineFictional.textContent =
+      activeRunChapter === "midnight" ? "MIDNIGHT" : clock.fictionalClock;
     deadlineReal.textContent = clock.countdown;
 
     // Top Right: Household Alert (separate from individual suspicion) + Cash + Permission
@@ -1064,14 +1142,22 @@ export function mountUI(
 
     observerStrip.replaceChildren();
     for (const actor of view.actors) {
-      if (actor.id === "sibling") continue;
-      // Never expose unseen off-floor NPCs when on a different floor unless raising suspicion
-      if (v2 && actor.area && actor.area !== view.run.area && actor.suspicion <= 0) {
+      if (actor.id === "sibling" || actor.id.startsWith("guest")) continue;
+      // Keep individual meters local.
+      if (v2 && actor.area && actor.area !== view.run.area) {
         continue;
       }
       const pct = Math.ceil(Math.max(0, Math.min(100, actor.suspicion)));
-      const tag = el("span", "pd-observer-tag", `${actor.id.toUpperCase()} ${pct}%`);
-      if (pct > 25 || actor.state === "investigate" || actor.state === "question") {
+      const tag = el(
+        "span",
+        "pd-observer-tag",
+        `${actor.id.toUpperCase()} ${pct}%`,
+      );
+      if (
+        pct > 25 ||
+        actor.state === "investigate" ||
+        actor.state === "question"
+      ) {
         tag.setAttribute("data-hot", "true");
       }
       observerStrip.append(tag);
@@ -1106,7 +1192,10 @@ export function mountUI(
           slot.setAttribute("data-equipped", "true");
           slot.append(el("span", "pd-inv-badge", "EQP"));
         }
-        slot.append(img(meta.icon, meta.label), el("span", "pd-inv-name", meta.shortLabel));
+        slot.append(
+          img(meta.icon, meta.label),
+          el("span", "pd-inv-name", meta.shortLabel),
+        );
         inventoryBox.append(slot);
       }
     }
@@ -1124,7 +1213,12 @@ export function mountUI(
         ? Math.max(0, Math.ceil(view.run.answerSeconds))
         : null;
 
-    const stamp = JSON.stringify([view.runId, view.prompt, view.choices, answerSec]);
+    const stamp = JSON.stringify([
+      view.runId,
+      view.prompt,
+      view.choices,
+      answerSec,
+    ]);
     if (stamp === lastDialogStamp && !dialogueLayer.hidden) return;
     lastDialogStamp = stamp;
 
@@ -1192,7 +1286,8 @@ export function mountUI(
   }
 
   function renderModal(): void {
-    const showPause = currentView !== null && currentPaused && currentView.phase !== "result";
+    const showPause =
+      currentView !== null && currentPaused && currentView.phase !== "result";
     const activeModal: MenuModal | "pause" = showPause ? "pause" : menuModal;
 
     if (activeModal === "none") {
@@ -1203,7 +1298,7 @@ export function mountUI(
     }
 
     const prefs = audio.getPreferences();
-    const stamp = JSON.stringify([activeModal, prefs, reducedMotion]);
+    const stamp = JSON.stringify([activeModal, prefs.muted, reducedMotion]);
     if (stamp === lastModalStamp && !modalLayer.hidden) return;
     lastModalStamp = stamp;
 
@@ -1243,7 +1338,7 @@ export function mountUI(
       for (const [k, d] of [
         ["WASD / Arrows", "Move along tile edges • W ↗ A ↖ S ↙ D ↘"],
         ["Shift", "Run (louder footsteps)"],
-        ["C", "Crouch (quiet + hide behind cover)"],
+        ["C", "Crouch for quiet steps"],
         ["E", "Interact / use stairs / enter cover"],
         ["1 / 2 / 3", "Select numbered dialogue answer"],
         ["Esc", "Pause / Resume"],
@@ -1255,7 +1350,11 @@ export function mountUI(
     }
 
     if (activeModal === "settings" || activeModal === "pause") {
-      const addSlider = (label: string, val: number, onChange: (v: number) => void) => {
+      const addSlider = (
+        label: string,
+        val: number,
+        onChange: (v: number) => void,
+      ) => {
         const row = el("div", "pd-setting-row");
         const id = `pd-slider-${label.toLowerCase().replace(/\s+/g, "-")}`;
         const lbl = el("label", "", label);
@@ -1316,7 +1415,11 @@ export function mountUI(
         send({ type: "resume" });
       });
 
-      const muteBtn = el("button", "pd-btn", audio.isMuted() ? "UNMUTE" : "MUTE");
+      const muteBtn = el(
+        "button",
+        "pd-btn",
+        audio.isMuted() ? "UNMUTE" : "MUTE",
+      );
       muteBtn.type = "button";
       muteBtn.addEventListener("click", () => {
         audio.unlock();
@@ -1363,7 +1466,7 @@ export function mountUI(
       ? v2Outcome.won
         ? resolveEndingTreatment(view.ending ?? "The Great Escape", view.left)
         : resolveEndingTreatment(
-            view.left <= 0 ? "Too Late" : (view.ending ?? "The Prisoner"),
+            view.ending ?? (view.left <= 0 ? "Too Late" : "The Prisoner"),
             view.left,
           )
       : resolveEndingTreatment(view.ending, view.left);
@@ -1373,13 +1476,24 @@ export function mountUI(
       : Math.max(0, totalDuration - Math.max(0, view.left));
 
     // Persist win strictly ONCE per runId; never erase progress on loss
-    if (treatment.kind === "victory") {
-      store.recordWin(view.runId, activeRunChapter, activeRunDifficulty, elapsedSec);
+    if (treatment.kind === "victory" && recordedRun !== view.runId) {
+      recordedRun = view.runId;
+      store.recordWin(
+        view.runId,
+        activeRunChapter,
+        activeRunDifficulty,
+        elapsedSec,
+      );
     }
 
     const clock = formatDeadlineClocks(view.left, totalDuration);
 
-    if (treatment.kind === "victory" && !cancelGagVisible && !cancelGagTimer) {
+    if (
+      activeRunChapter === "weekend" &&
+      treatment.kind === "victory" &&
+      !cancelGagVisible &&
+      !cancelGagTimer
+    ) {
       cancelGagTimer = setTimeout(() => {
         cancelGagVisible = true;
         cancelGagTimer = null;
@@ -1447,7 +1561,10 @@ export function mountUI(
     const stats = el("div", "pd-result-stats");
     const addStat = (label: string, val: string) => {
       const cell = el("div", "pd-stat-cell");
-      cell.append(el("div", "pd-stat-label", label), el("div", "pd-stat-value", val));
+      cell.append(
+        el("div", "pd-stat-label", label),
+        el("div", "pd-stat-value", val),
+      );
       stats.append(cell);
     };
     addStat("ELAPSED", formatSecondsMMSS(elapsedSec));
@@ -1458,17 +1575,28 @@ export function mountUI(
     // Optional v2 outcome details (only show distance when simulation computes it!)
     if (v2Outcome) {
       const meta = el("div", "pd-outcome-meta");
-      if (v2Outcome.route) meta.append(el("div", "pd-outcome-chip", `ROUTE: ${v2Outcome.route}`));
+      if (v2Outcome.route)
+        meta.append(el("div", "pd-outcome-chip", `ROUTE: ${v2Outcome.route}`));
       meta.append(el("div", "pd-outcome-chip", `LIES: ${v2Outcome.lies}`));
       meta.append(el("div", "pd-outcome-chip", `SPENT: ₹${v2Outcome.bribes}`));
-      if (typeof v2Outcome.distance === "number" && Number.isFinite(v2Outcome.distance)) {
-        meta.append(el("div", "pd-outcome-chip", `DISTANCE: ${Math.round(v2Outcome.distance)}m`));
+      if (
+        typeof v2Outcome.distance === "number" &&
+        Number.isFinite(v2Outcome.distance)
+      ) {
+        meta.append(
+          el(
+            "div",
+            "pd-outcome-chip",
+            `DISTANCE: ${Math.round(v2Outcome.distance)} tiles`,
+          ),
+        );
       }
       dossier.append(meta);
     }
 
     const rawTip = view.tip?.trim() ?? "";
-    const isCancelSpoiler = treatment.kind === "victory" && /cancel(led)?/i.test(rawTip);
+    const isCancelSpoiler =
+      treatment.kind === "victory" && /cancel(led)?/i.test(rawTip);
     const debriefText =
       isCancelSpoiler || !rawTip
         ? treatment.kind === "victory"
@@ -1477,7 +1605,11 @@ export function mountUI(
         : rawTip;
     const tipBox = el("div", "pd-result-tip");
     tipBox.append(
-      el("span", "pd-result-tip-label", treatment.kind === "victory" ? "DEBRIEF" : "COUNTERMEASURE"),
+      el(
+        "span",
+        "pd-result-tip-label",
+        treatment.kind === "victory" ? "DEBRIEF" : "COUNTERMEASURE",
+      ),
       el("span", "", debriefText),
     );
     dossier.append(tipBox);
@@ -1485,10 +1617,17 @@ export function mountUI(
     if (treatment.kind === "victory" && cancelGagVisible) {
       const gag = el("div", "pd-cancel-gag");
       const gHdr = el("div", "pd-cancel-gag-header");
-      gHdr.append(el("span", "", "ARJUN • JUST NOW"), el("span", "", "12% BATTERY"));
+      gHdr.append(
+        el("span", "", "ARJUN • JUST NOW"),
+        el("span", "", "12% BATTERY"),
+      );
       gag.append(
         gHdr,
-        el("p", "pd-cancel-gag-text", "“Bro sorry da, plan cancelled. Tomorrow?”"),
+        el(
+          "p",
+          "pd-cancel-gag-text",
+          "“Bro sorry da, plan cancelled. Tomorrow?”",
+        ),
       );
       dossier.append(gag);
     }
@@ -1548,6 +1687,12 @@ export function mountUI(
       }
 
       if (menuScreen === "opening") {
+        if (
+          e.target instanceof HTMLButtonElement &&
+          openingLayer.contains(e.target) &&
+          e.key !== "Escape"
+        )
+          return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           commitStartFromOpening();
@@ -1569,7 +1714,10 @@ export function mountUI(
           renderTitleScreen();
         } else if (
           e.key === "Enter" &&
-          !(e.target instanceof HTMLButtonElement && campaignLayer.contains(e.target))
+          !(
+            e.target instanceof HTMLButtonElement &&
+            campaignLayer.contains(e.target)
+          )
         ) {
           e.preventDefault();
           openArjunIntro();
@@ -1580,7 +1728,9 @@ export function mountUI(
       // Title menu keyboard navigation
       if (
         e.key === "Enter" &&
-        !(e.target instanceof HTMLButtonElement && titleLayer.contains(e.target))
+        !(
+          e.target instanceof HTMLButtonElement && titleLayer.contains(e.target)
+        )
       ) {
         e.preventDefault();
         if (menuSelectionIndex === 0) {
@@ -1613,7 +1763,11 @@ export function mountUI(
     }
 
     // Active dialogue choice keys 1–3 owned strictly by P3
-    if (!currentPaused && currentView.phase === "choice" && /^[123]$/.test(e.key)) {
+    if (
+      !currentPaused &&
+      currentView.phase === "choice" &&
+      /^[123]$/.test(e.key)
+    ) {
       const idx = Number(e.key) - 1;
       const choice = currentView.choices[idx];
       if (choice) {
@@ -1630,7 +1784,7 @@ export function mountUI(
   function render(view: View | null, paused: boolean): void {
     if (disposed) return;
 
-    const v2View = view as V2View | null;
+    const v2View = view;
     const prevRunId = currentRunId;
     currentView = v2View;
     currentPaused = paused;
@@ -1652,7 +1806,7 @@ export function mountUI(
       } else if (menuScreen === "opening") {
         titleLayer.hidden = true;
         campaignLayer.hidden = true;
-        renderOpeningOverlay();
+        if (openingLayer.hidden) renderOpeningOverlay();
       } else {
         campaignLayer.hidden = true;
         openingLayer.hidden = true;
@@ -1686,8 +1840,14 @@ export function mountUI(
     const suspBand = resolveSuspicionBand(v2View.suspicion, lastSuspBand);
     lastSuspBand = suspBand;
 
-    const householdVal = isV2View(v2View) ? v2View.run.household : v2View.suspicion;
-    const householdBand = resolveHouseholdAlertBand(householdVal, lastHouseholdBand);
+    const householdVal = isV2View(v2View)
+      ? v2View.run.household
+      : v2View.suspicion;
+    const householdBand = resolveHouseholdAlertBand(
+      Math.ceil(householdVal),
+      lastHouseholdBand,
+      0,
+    );
     lastHouseholdBand = householdBand;
 
     processAlerts(v2View);

@@ -1,4 +1,4 @@
-import type { Config, View } from "./types";
+import type { LegacyConfig as Config, View } from "./types";
 export const weekend: Config = {
   runId: "weekend",
   level: "weekend",

@@ -51,7 +51,7 @@ export const W42_STAIRS: V2View = {
   ...W42_ENTRY,
   runId: "w42-stairs",
   left: 258,
-  items: ["college_id", "wallet", "spare_key", "shoes"],
+  items: ["college_id", "wallet", "key", "shoes"],
   prompt: "E  Main Stairs → Ground Floor • Living room ahead",
   alerts: [{ id: 1, text: "Descended to Ground Floor", cue: "travel", area: "ground" }],
   run: {

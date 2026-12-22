@@ -24,7 +24,7 @@ export function tinyHouse(): House {
     start: at("first", 1, 1),
     links: [
       { id: "stairs.main.down", from, to },
-      { id: "stairs.main.up", from: to, to },
+      { id: "stairs.main.up", from: to, to:from },
     ],
     sites: [
       slot("key.study", at("first", 2, 1)),

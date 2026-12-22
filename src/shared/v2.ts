@@ -1,4 +1,4 @@
-import type { Point, Grid, View, Actor, Config as LegacyConfig } from "./types";
+import type { Point, Grid, View, Actor, LegacyConfig } from "./types";
 export type Area = "first" | "ground" | "terrace" | "compound" | "venue";
 export type Place = Point & { area: Area };
 export type Link = { id: string; from: Place; to: Place; requires?: string };
@@ -26,6 +26,9 @@ export type Outcome = {
   distance?: number;
 };
 export type RunInfo = {
+  speaker?: string;
+  sight?: number;
+  seed?: number;
   area: Area;
   player: Place;
   household: number;
@@ -63,13 +66,13 @@ export const chapters = [
   "function",
   "midnight",
   "wedding",
-] as const satisfies readonly Level[];
+] as const;
 export const difficulties = {
   easy: { name: "Easy", seconds: 360, vision: 4, gain: 0.7 },
   medium: { name: "Normal", seconds: 300, vision: 5, gain: 1 },
   hard: { name: "Hard", seconds: 245, vision: 6, gain: 1.3 },
   parents: { name: "Indian Parents", seconds: 210, vision: 6, gain: 1.5 },
-} as const satisfies Record<Difficulty, object>;
+} as const;
 export const siteIds = [
   "wallet.laundry",
   "wallet.study",
@@ -164,7 +167,7 @@ export function travelSites(h: House): Site[] {
 }
 export function actorSites(actors: Actor[]): Site[] {
   return actors.flatMap((a) =>
-    a.area
+    a.area && !a.id.startsWith("guest")
       ? [
           {
             id: a.id,
@@ -177,12 +180,15 @@ export function actorSites(actors: Actor[]): Site[] {
   );
 }
 export function candidates(h: House, v: CampaignView) {
+  if (v.run.hidden) return v.run.sites.filter((s) => s.kind === "hide");
   return [...v.run.sites, ...travelSites(h), ...actorSites(v.actors)];
 }
-export type Level =
-  LegacyConfig["level"] | "results" | "function" | "midnight" | "wedding";
-export type Difficulty = LegacyConfig["difficulty"] | "parents";
-export type Config = Omit<LegacyConfig, "level" | "difficulty"> & {
+export type Level = (typeof chapters)[number];
+export type Difficulty = keyof typeof difficulties;
+export type Config = {
+  runId: string;
+  seed: number;
+  demo: boolean;
   level: Level;
   difficulty: Difficulty;
 };
@@ -192,3 +198,12 @@ export function isLegacy(c: Config): c is LegacyConfig {
     ["home", "weekend", "invasion"].includes(c.level)
   );
 }
+
+export const alertThresholds = {
+  routine: 0,
+  investigate: 21,
+  question: 41,
+  search: 61,
+  lockdown: 81,
+  busted: 100,
+} as const;

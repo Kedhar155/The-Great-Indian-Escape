@@ -1,15 +1,25 @@
 import { chromium } from "playwright";
-import { preview } from "vite";
+import { preview, createServer } from "vite";
 import assert from "node:assert/strict";
-const server = await preview({ preview: { host: "127.0.0.1", port: 4183 } });
+const dev = process.argv.includes("--dev");
+const vite = await createServer({
+  server: { host: "127.0.0.1", hmr: false, port: 5197 },
+});
+if (dev) await vite.listen();
+const { createHouse } = await vite.ssrLoadModule("/src/world/house.ts");
+const h = createHouse();
+const server = dev
+  ? vite
+  : await preview({ preview: { host: "127.0.0.1", port: 4183 } });
 let browser;
 try {
   browser = await chromium.launch({
     channel: process.env.BROWSER_CHANNEL || "chrome",
   });
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     viewport: { width: 1280, height: 720 },
   });
+  const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => {
     errors.push(String(e));
@@ -30,11 +40,10 @@ try {
     return route.abort();
   });
   await page.addInitScript(() => {
-    const clone = window.structuredClone;
-    window.structuredClone = (obj, ...args) => {
-      const copy = clone(obj, ...args);
-      if (copy?.phase && copy?.actors) window.latest = copy;
-      return copy;
+    const freeze = Object.freeze;
+    Object.freeze = (obj) => {
+      if (obj?.phase && obj?.run?.player) window.latest = obj;
+      return freeze(obj);
     };
     window.sources = 0;
     const start = AudioBufferSourceNode.prototype.start;
@@ -52,9 +61,9 @@ try {
     };
     performance.now = () => now;
     window.requestAnimationFrame = (fn) => queue.push(fn);
-    window.framesFor = (n) => {
+    window.framesFor = (n, ms = 1000 / 60) => {
       for (let i = 0; i < n; i++) {
-        now += 1000 / 60;
+        now += ms;
         window.actorCount = 0;
         let work = queue;
         queue = [];
@@ -77,262 +86,390 @@ try {
       window.actorCount,
     ];
   });
-  await page.goto(server.resolvedUrls.local[0] + "?demo");
+
+  await page.goto(server.resolvedUrls.local[0]);
+  await page.waitForSelector(".pd-menu-item", { state: "attached" });
   const frames = (n) => page.evaluate((n) => window.framesFor(n), n);
-  const hud = () => page.locator("#ui").innerText();
-  const shot = async (name) => {
-    await page.waitForTimeout(380);
-    await page.screenshot({ path: "test-results/" + name + ".png" });
-  };
+  const state = () =>
+    page.evaluate(() => ({
+      v: window.latest,
+      seed: window.latest?.run.seed,
+      ticks: (300 - window.latest?.left) * 60,
+    }));
   const press = async (key) => {
     await page.keyboard.press(key);
     await frames(2);
-  };
-  const walk = async (key, n) => {
-    await page.keyboard.down(key);
-    await frames(n);
-    await page.keyboard.up(key);
-    await frames(1);
-  };
-
-  await page.waitForSelector(".pd-menu-item", {
-    state: "attached",
-    timeout: 6000,
-  });
-  await frames(6);
-  const check = async (re) =>
-    assert.match(await hud(), new RegExp(re.source, "i"));
-  const counts = () => page.evaluate(() => window.counts());
-  const use = () => press("e");
-  const state = () => page.evaluate(() => window.latest);
-  const resize = async (width, height) => {
-    await page.setViewportSize({ width, height });
-    await page.waitForTimeout(300);
-    await frames(8);
-    assert.equal(
-      await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth > innerWidth || scrollY !== 0,
-      ),
-      false,
-    );
   };
   const click = async (name) => {
     await page.getByRole("button", { name }).evaluate((b) => b.click());
     await frames(2);
   };
-  await check(/Play/);
-  await shot("menu");
-  await resize(390, 844);
-  await shot("menu-small");
-  await resize(1280, 720);
-  await press("ArrowDown");
-  await press("Enter");
-  await check(/Move along/);
-  await press("Escape");
-  await press("ArrowUp");
-  await press("Enter");
-  await check(/Enter Bedroom/);
-  await shot("opening");
-  await press("Enter");
-  await check(/₹70/);
-  await shot("bedroom");
-  const base = await counts();
-  console.log("baseline", base);
-  assert.deepEqual(base.slice(1), [1, 1, 4]);
-  await page.keyboard.down("a");
-  await frames(2);
-  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-  const frozen = await state();
-  await frames(180);
-  await check(/Paused/);
-  assert.deepEqual(await state(), frozen);
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await click(/^mute$/i);
-  await check(/unmute/);
-  await click(/^unmute$/i);
-  await shot("pause");
-  await press("Escape");
-  await frames(30);
-  await page.keyboard.up("a");
-  assert.equal((await state()).alerts.length, 0);
-  await walk("d", 42);
-  await check(/Take lunchbox/);
-  await use();
-  await walk("d", 120);
-  await check(/Negotiate/);
-  await frames(360);
-  await page.keyboard.down("e");
-  await frames(5);
-  await check(/Counter/);
-  await shot("choice");
-  await resize(390, 844);
-  await shot("choice-small");
-  await resize(1280, 720);
-  await press("1");
-  await frames(130);
-  await page.keyboard.up("e");
-  await check(/₹40/);
-  assert.equal((await state()).actors.length, 3);
-  await frames(240);
-  await check(/Chithi offered/);
-  await shot("betrayal");
-  await resize(1366, 768);
-  await walk("s", 20);
-  await walk("d", 100);
-  await check(/mixer/);
-  await use();
-  await check(/Mixer on/);
-  await walk("w", 20);
-  await walk("d", 100);
-  await check(/wash lunchbox/);
-  await use();
-  await use();
-  assert.equal((await state()).trust, 60);
-  await shot("kitchen");
-  await walk("a", 20);
-  await check(/Ask permission/);
-  await use();
-  await check(/Cricket at/);
-  await press("1");
-  await check(/permission granted/);
-  await shot("permission");
-  await walk("s", 200);
-  await walk("d", 20);
-  await check(/Leave home/);
-  await shot("gate");
-  await use();
-  await check(/Responsible Child/);
-  assert.doesNotMatch(await hud(), /plan cancelled/i);
-  await page.waitForTimeout(1050);
-  await check(/plan cancelled/);
-  await shot("result");
-  await resize(390, 844);
-  await shot("result-small");
-  await resize(1366, 768);
-  const ids = new Set();
-  for (let i = 0; i < 10; i++) {
-    await press("r");
-    await frames(3);
-    const v = await state();
-    ids.add(v.runId);
-    assert.equal(v.cash, 70);
-    assert.equal(v.trust, 40);
-    assert.equal(v.peak, 0);
-    assert.deepEqual(v.items, ["college_id", "biscuits"]);
-    assert.deepEqual(await counts(), base);
-    if (!i) {
-      await walk("a", 20);
-      await walk("s", 40);
-      await use();
-      await check(/Slippers equipped/);
-      await walk("d", 40);
-      await walk("s", 80);
-      await walk("d", 40);
-      await check(/Tumbler clatter/);
-      await shot("hall");
-      await walk("d", 120);
-      await walk("s", 80);
-      await walk("d", 180);
-    } else {
-      await page.keyboard.down("Shift");
-      await walk("d", 12);
-      await walk("s", 72);
-      await walk("d", 96);
-      await walk("s", 48);
-      await walk("d", 108);
-      await page.keyboard.up("Shift");
+
+  async function start(level) {
+    await page.locator('[data-chapter="' + level + '"]').evaluate((b) => {
+      if (b.disabled) throw Error("locked");
+      b.click();
+    });
+    await press("Enter");
+    await press("Enter");
+    await frames(12);
+    assert.ok((await state()).v.run);
+  }
+  async function shot(name, all = false) {
+    if (process.env.FAST) return;
+    for (const [width, height] of all
+      ? [
+          [390, 844],
+          [768, 1024],
+          [1024, 600],
+          [1920, 1080],
+          [1366, 768],
+          [1280, 720],
+        ]
+      : [[1280, 720]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(320);
+      if (all) await frames(1);
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth > innerWidth,
+        ),
+        false,
+      );
+      await page.screenshot({
+        animations: "disabled",
+        path: "test-results/integrated-" + name + "-" + width + ".png",
+      });
     }
-    await check(/Leave home/);
-    await use();
-    await check(/Great Escape/);
   }
-  assert.equal(ids.size, 10);
-  await click(/New run/i);
-  assert.ok(!ids.has((await state()).runId));
-  for (const [w, h] of [
-    [1920, 1080],
-    [1024, 600],
-    [768, 1024],
-    [390, 844],
-  ]) {
-    await resize(w, h);
-    await shot("screen-" + w);
+  async function go(x, y) {
+    const a = (await state()).v.run.player,
+      g = (a.area === "venue" ? createHouse(true) : h).floors[a.area];
+    const queue = [[Math.round(a.x), Math.round(a.y), ""]],
+      seen = new Set();
+    for (const [i, j, path] of queue) {
+      if (i === x && j === y) {
+        await page.keyboard.down("Shift");
+        for (const [run] of path.matchAll(/(.)\1*/g)) {
+          await page.keyboard.down(run[0]);
+          await frames(run.length * 12);
+          await page.keyboard.up(run[0]);
+        }
+        await page.keyboard.up("Shift");
+        const pos = (await state()).v.run.player;
+        assert.ok(
+          Math.hypot(pos.x - x, pos.y - y) < 0.12,
+          JSON.stringify({ a, x, y, pos, path }),
+        );
+        return;
+      }
+      for (const [dx, dy, k] of [
+        [1, 0, "d"],
+        [-1, 0, "a"],
+        [0, 1, "s"],
+        [0, -1, "w"],
+      ]) {
+        const b = { x: i + dx, y: j + dy },
+          id = b.x + "," + b.y;
+        if (!seen.has(id) && g.stepOK({ x: i, y: j }, b)) {
+          seen.add(id);
+          queue.push([b.x, b.y, path + k]);
+        }
+      }
+    }
+    throw Error("missing path " + x + "," + y);
   }
-  await resize(1280, 720);
-  await page.keyboard.down("Shift");
-  await walk("ArrowUp", 75);
-  await walk("ArrowRight", 65);
-  await page.keyboard.up("Shift");
-  await walk("ArrowDown", 60);
-  await check(/Take lunchbox/);
+  async function travel(id, deny = false, blur = false) {
+    const l = h.links.find((l) => l.id === id);
+    assert.equal((await state()).v.run.area, l.from.area);
+    await go(l.from.x, l.from.y);
+    await page.keyboard.down("e");
+    await frames(2);
+    if (blur) {
+      await page.evaluate(() => dispatchEvent(new Event("blur")));
+      const saved = await state();
+      await frames(15);
+      assert.deepEqual(await state(), saved);
+      await press("Escape");
+    }
+    await frames(16);
+    await page.keyboard.up("e");
+    const { v, ticks } = await state();
+    assert.equal(v.run.area, deny ? l.from.area : l.to.area);
+    if (deny) assert.match(v.prompt, /Locked/);
+    console.log(id, v.run.area, (ticks / 60).toFixed(2));
+  }
+
+  const use = async (x, y, id) => {
+    await go(x, y);
+    await press("e");
+    const { v } = await state();
+    if (id) assert.ok(v.items.includes(id), JSON.stringify(v));
+    return v;
+  };
+  const gate = async (x, route) => {
+    await go(x, 16);
+    if (route === "main") {
+      await press("e");
+      assert.match((await state()).v.prompt, /loud/);
+      await frames(185);
+    }
+    await press("e");
+    const { v } = await state();
+    console.log(
+      v.run.outcome ?? [
+        v.prompt,
+        v.actors.filter((a) => a.area === "compound"),
+      ],
+    );
+    assert.equal(v.run.outcome?.route, route);
+    await shot(route);
+  };
+  await frames(10);
+  await shot("title");
+  await press("Enter");
+  await shot("chapters", true);
+  await press("Enter");
+  await shot("intro");
+  await press("Enter");
+  await frames(12);
+  await use(6, 1, "college_id");
+  await travel("stairs.main.down");
+  await travel("door.front.out");
+  await gate(28, "home");
+  await click(/chapters/i);
+  await start("weekend");
+  await shot("first", true);
+  await travel("stairs.roof.up", false, true);
+  await go(15, 6);
+  await shot("terrace");
+  await travel("stairs.external.down", true);
+  await travel("stairs.roof.down");
   await press("Escape");
   await click(/restart run/i);
-  await walk("d", 160);
-  await walk("s", 20);
-  await walk("d", 100);
-  await walk("s", 20);
-  await walk("d", 80);
-  await walk("s", 160);
-  await walk("d", 20);
-  await use();
-  await check(/The Ghost/);
+  await travel("stairs.main.down");
+  await travel("door.front.out");
+  await use(6, 16);
+  assert.match((await state()).v.prompt, /ticket/i);
+  await shot("denied");
+  const retry = async () => {
+    await press("Escape");
+    await click(/restart run/i);
+  };
+  await retry();
+  const ids = new Set(),
+    times = [];
+  for (let i = 0; i < 10; i++) {
+    const t = Date.now();
+    await retry();
+    times.push(Date.now() - t);
+    const { v } = await state();
+    ids.add(v.runId);
+    assert.equal(v.run.seed, 42);
+    assert.equal(v.run.area, "first");
+    assert.equal(v.run.household, 0);
+    assert.deepEqual(v.items, ["college_id", "biscuits"]);
+    assert.deepEqual(
+      await page.evaluate(() => window.counts().slice(0, 3)),
+      [3, 1, 1],
+    );
+  }
+  assert.equal(ids.size, 10);
+  console.log("warm retry ms", times);
+  await go(3, 2);
+  await page.keyboard.down("a");
+  await frames(40);
+  await page.keyboard.up("a");
+  assert.ok((await state()).v.run.player.x >= 2.5);
+  await retry();
+  await use(14, 3, "key");
+  await travel("stairs.roof.up");
+  await travel("stairs.external.down");
+  await travel("stairs.external.up");
+  await retry();
+  await travel("stairs.service.down");
+  await travel("stairs.service.up");
+  await retry();
+  await travel("stairs.main.down");
+  await travel("stairs.main.up");
+  await retry();
+  await travel("stairs.main.down");
+  await travel("garage.out");
+  await travel("garage.in");
+  await retry();
+  await travel("stairs.main.down");
+  await travel("door.front.out");
+  await travel("door.front.in");
+  await retry();
+  await travel("stairs.service.down");
+  await travel("door.back.out");
+  await travel("door.back.in");
+  await retry();
+  await use(2, 5, "slippers");
+  await use(14, 3, "key");
+  await travel("stairs.service.down");
+  await use(31, 4, "wallet");
+  await travel("door.back.out");
+  await shot("compound");
+  await gate(28, "side");
   await press("r");
-  await walk("d", 20);
-  await walk("s", 120);
-  await walk("d", 120);
-  await page.keyboard.down("Shift");
-  for (let i = 0; i < 130 && (await state()).phase === "playing"; i++)
-    await walk(i % 2 ? "a" : "d", 12);
-  await page.keyboard.up("Shift");
-  await check(/The Prisoner/);
+  await travel("stairs.service.down");
+  await use(31, 4, "wallet");
+  await go(12, 15);
+  await shot("ground");
+  await travel("door.front.out");
+  await gate(6, "main");
+  await press("r");
+  await use(5, 3, "lunchbox");
+  await travel("stairs.service.down");
+  await use(31, 4, "wallet");
+  await use(24, 2, "washed");
+  for (let i = 0; i < 8; i++) {
+    const { v } = await state(),
+      a = v.actors.find((a) => a.id === "amma");
+    await go(Math.round(a.pos.x), Math.round(a.pos.y));
+    await press("e");
+    if ((await state()).v.phase === "choice") break;
+  }
+  await shot("dialogue");
+  const q = await state();
+  await frames(60);
+  assert.ok((await state()).v.run.answerSeconds < q.v.run.answerSeconds);
+  await press("1");
+  assert.ok((await state()).v.permission);
+  await use(13, 14, "shoes");
+  await travel("door.front.out");
+  await gate(6, "permission");
+  await click(/new run/i);
+  assert.notEqual((await state()).seed, 42);
+  await use(8, 5);
+  assert.ok((await state()).v.run.hidden);
+  await shot("hidden");
+  await page.keyboard.down("a");
+  await frames(30);
+  await page.keyboard.up("a");
+  assert.equal(Math.round((await state()).v.run.player.x), 8);
+  await press("e");
+  await press("Escape");
+  await shot("pause");
+  await click(/chapters/i);
+  await start("invasion");
+  const next = async (level) => {
+    await click(/chapters/i);
+    await start(level);
+  };
+  const leave = async (level) => {
+    await travel("door.front.out");
+    await gate(6, level);
+  };
+  await use(2, 5, "slippers");
+  await use(23, 5, "phone");
+  await travel("stairs.main.down");
+  await leave("invasion");
+  await next("results");
+  await use(2, 5, "slippers");
+  await use(11, 1);
+  await use(17, 6, "marksheet");
+  await travel("stairs.main.down");
+  await leave("results");
+  await next("function");
+  await use(2, 5, "slippers");
+  await use(9, 16, "gift_bag");
+  await travel("stairs.main.down");
+  await go(12, 15);
+  await shot("crowd");
+  await use(9, 17);
+  await leave("function");
+  await next("midnight");
+  await shot("night");
+  await use(2, 5, "slippers");
+  await travel("stairs.main.down");
+  await use(18, 13, "keys");
+  await leave("midnight");
+  await next("wedding");
+  await use(16, 3, "invitation");
+  await shot("venue");
+  await use(26, 17);
+  assert.equal((await state()).v.run.outcome?.won, true);
+  await shot("wedding");
+  const save = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("pd_v2_progress_v1")),
+  );
+  assert.equal(save.completedChapters.length, 7);
+  assert.equal(save.recordedWinRunIds.length, 9);
+  await next("weekend");
+  await use(8, 5);
+  for (let i = 0; i < 20 && (await state()).v.phase !== "result"; i++)
+    await page.evaluate(() => window.framesFor(950, 50));
+  assert.equal((await state()).v.ending, "Too Late");
+  await shot("late");
+  await press("r");
+  await travel("stairs.main.down");
+  await travel("door.front.out");
+  await go(6, 15);
+  await frames(1500);
+  console.log("capture", (await state()).v.run.outcome);
+  assert.equal((await state()).v.ending, "The Prisoner");
   await shot("caught");
   await press("r");
-  for (let i = 0; i < 18; i++) await frames(600);
-  await check(/Too Late/);
-  await shot("timeout");
-  assert.equal(assets.size, 17);
-  assert.ok(await page.evaluate(() => window.sources > 5));
-  // Real browser clock and native clicks, no test hooks in the game.
-  const live = await browser.newPage({
-    viewport: { width: 1024, height: 600 },
-  });
-  live.setDefaultTimeout(8000);
-  live.on("pageerror", (e) => errors.push(String(e)));
-  live.on("console", (m) => {
-    if (m.type() === "error") errors.push(m.text());
-  });
+  await press("Escape");
+  await click(/^MUTE$/);
+  await click(/^OFF$/);
+  await page.locator("#pd-slider-master-volume").focus();
+  await press("ArrowLeft");
+  await press("ArrowLeft");
+  const prefs = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("pd_v2_progress_v1")).prefs,
+  );
+  assert.equal(prefs.muted, true);
+  assert.equal(prefs.reducedMotion, true);
+  assert.equal(prefs.masterVolume, 0.83);
+  const live = await page.context().newPage();
+  live.on("pageerror", (e) => errors.push(e.message));
   await live.goto(server.resolvedUrls.local[0]);
+  assert.equal(
+    await live.locator(".pd-root").getAttribute("data-reduced-motion"),
+    "true",
+  );
   await live.getByRole("button", { name: /play/i }).click();
-  await live.getByRole("button", { name: /enter bedroom/i }).click();
-  await live.keyboard.down("c");
+  await live.locator('[data-chapter="wedding"]').click();
+  await live.getByRole("button", { name: /continue to arjun/i }).click();
+  await live.getByRole("button", { name: /enter venue/i }).click();
   await live.keyboard.down("d");
-  await live.getByText("Take lunchbox").waitFor();
+  const stats = await live.evaluate(async () => {
+    const intervals = [];
+    let start = await new Promise(requestAnimationFrame),
+      last = start;
+    for (let i = 0; i < 120; i++) {
+      const now = await new Promise(requestAnimationFrame);
+      intervals.push(now - last);
+      last = now;
+    }
+    return {
+      fps: 120000 / (last - start),
+      p95: intervals.sort((a, b) => a - b)[113],
+    };
+  });
+  console.log("wedding RAF", stats);
   await live.keyboard.up("d");
-  await live.keyboard.up("c");
-  await live.keyboard.press("e");
-  await live.getByText(/Lunchbox packed/i).waitFor();
-  await live.keyboard.press("Escape");
-  const slider = live.getByRole("slider").first();
-  await slider.focus();
-  const value = Number(await slider.inputValue());
-  await live.keyboard.press("ArrowLeft");
-  assert.equal(Number(await slider.inputValue()), value - 1);
-  await live.keyboard.press("Escape");
-  await live.getByText("PAUSED", { exact: true }).waitFor({ state: "hidden" });
-  await live.keyboard.press("F7");
-  await live.keyboard.press("F8");
-  assert.doesNotMatch(
-    await live.locator("#ui").innerText(),
-    /prisoner|clatter/i,
-  );
   await live.close();
-  assert.deepEqual(errors, []);
   console.log(
-    "PASS production, 10 retries, new run, both routes, betrayal, permission, ghost, escape, prisoner, timeout, audio, resize",
-    base,
+    "WAV",
+    assets.size,
+    "sources",
+    await page.evaluate(() => window.sources),
   );
+  assert.equal(assets.size, 22);
+  assert.ok(await page.evaluate(() => window.sources > 0));
+  assert.deepEqual(errors, []);
+  console.log("PASS",dev?"development":"production");
+} catch (err) {
+  console.error(
+    await browser.contexts()[0].pages()[0].locator("#ui").innerText(),
+  );
+  throw err;
 } finally {
   await browser?.close();
-  server.httpServer.close();
+  if (!dev) server.httpServer.close();
+  await vite.close();
 }

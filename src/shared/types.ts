@@ -1,13 +1,9 @@
 import type { Area, House, RunInfo } from "./v2";
 export type Point = { x: number; y: number };
-export type Level = "home" | "weekend" | "invasion";
-export type Difficulty = "easy" | "medium" | "hard";
-export type Config = {
-  runId: string;
-  seed: number;
-  level: Level;
-  difficulty: Difficulty;
-  demo: boolean;
+export type { Level, Difficulty, Config } from "./v2";
+export type LegacyConfig = import("./v2").Config & {
+  level: "home" | "weekend" | "invasion";
+  difficulty: "easy" | "medium" | "hard";
 };
 export type Target =
   | "slippers"

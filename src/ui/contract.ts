@@ -42,21 +42,7 @@ export type MountedUI = {
   dispose(): void;
 };
 
-export type RecognizedCueId =
-  | 'step'
-  | 'clatter'
-  | 'spotted'
-  | 'deal'
-  | 'betrayal'
-  | 'permission'
-  | 'win'
-  | 'loss'
-  | 'travel'
-  | 'report'
-  | 'bark'
-  | 'ring'
-  | 'search';
-
+export type RecognizedCueId=typeof import("../shared/config").cues[number];
 export type RecognizedActorId =
   | 'amma'
   | 'appa'
@@ -64,6 +50,7 @@ export type RecognizedActorId =
   | 'chithi'
   | 'watchman'
   | 'dog'
+  | 'neighbour'
   | 'paati';
 
 export type RecognizedItemId =
@@ -73,13 +60,14 @@ export type RecognizedItemId =
   | 'slippers'
   | 'washed'
   | 'wallet'
-  | 'spare_key'
+  | 'key'
   | 'keys'
   | 'phone'
   | 'shoes'
   | 'marksheet'
   | 'gift_bag'
   | 'invitation'
+  | 'changed'
   | 'glass';
 
 export type SuspicionBand =
@@ -250,6 +238,7 @@ export const ACTOR_PROFILES: Readonly<Record<RecognizedActorId, ActorProfile>> =
     portraitJpg: '/ui/icons/status-acoustic.svg',
     portraitSvg: '/ui/icons/status-acoustic.svg',
   },
+  neighbour: {id:'neighbour',name:'Neighbour',codename:'TERRACE WATCH',accentClass:'pd-actor--chithi',portraitJpg:'/ui/portraits/chithi.svg',portraitSvg:'/ui/portraits/chithi.svg'},
   paati: {
     id: 'paati',
     name: 'Paati',
@@ -328,8 +317,8 @@ export const ITEM_CATALOG: Readonly<Record<RecognizedItemId, ItemMeta>> = {
     icon: '/ui/icons/item-college_id.svg',
     equippable: false,
   },
-  spare_key: {
-    id: 'spare_key',
+  key: {
+    id: 'key',
     label: 'Spare Gate Key',
     shortLabel: 'Spare Key',
     icon: '/ui/icons/status-permission-granted.svg',
@@ -377,6 +366,7 @@ export const ITEM_CATALOG: Readonly<Record<RecognizedItemId, ItemMeta>> = {
     icon: '/ui/icons/item-college_id.svg',
     equippable: false,
   },
+  changed: {id:'changed',label:'Going-out clothes',shortLabel:'Dressed',icon:'/ui/icons/status-relaxed.svg',equippable:true},
   glass: {
     id: 'glass',
     label: 'Water Glass',
@@ -401,7 +391,7 @@ export function resolveItemMeta(itemId: string): ItemMeta {
   };
 }
 
-export const DIFFICULTY_DURATION_SECONDS: Readonly<Record<Difficulty, number>> = {
+export const DIFFICULTY_DURATION_SECONDS: Readonly<Record<import("../shared/types").LegacyConfig["difficulty"], number>> = {
   easy: 240,
   medium: 180,
   hard: 135,

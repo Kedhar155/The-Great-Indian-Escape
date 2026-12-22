@@ -153,7 +153,20 @@ export class HouseLayer {
       if (site.at.area !== v.run.area || site.kind === "actor") continue;
       const { x, y } = iso(site.at);
       if (
-        ["lunchbox", "slippers", "key", "wallet", "phone"].includes(site.kind)
+        [
+          "lunchbox",
+          "slippers",
+          "key",
+          "wallet",
+          "phone",
+          "gift",
+          "marksheet",
+          "invitation",
+          "id",
+          "keys",
+          "biscuits",
+          "shoes",
+        ].includes(site.kind)
       ) {
         let sprite = this.pickups.get(site.id);
         if (!sprite) {

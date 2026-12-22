@@ -755,6 +755,7 @@ export class GameAudioManager {
    * Stops active one-shot SFX on retry / new run so stings never stack across attempts.
    */
   public resetTransientAudio(): void {
+    this.suppressFootstepsUntil = 0;
     if (this.silenceTimer) {
       clearTimeout(this.silenceTimer);
       this.silenceTimer = null;

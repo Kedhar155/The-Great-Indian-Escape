@@ -64,7 +64,7 @@ export function reachablePlaces(
       if (link.from.area !== cur.area) continue;
       if (link.requires && !heldKeys.has(link.requires)) continue;
       const dist = Math.hypot(link.from.x - cur.x, link.from.y - cur.y);
-      if (dist <= 1.5) {
+      if (dist <= 1.5 && !floor.blocked(cur, link.from, "sight")) {
         const dest: Place = {
           area: link.to.area,
           x: Math.round(link.to.x),
@@ -107,7 +107,10 @@ export function isSiteReachable(
   return false;
 }
 
-function buildActiveSites(house: House, walletSiteId: "wallet.laundry" | "wallet.study"): Site[] {
+function buildActiveSites(
+  house: House,
+  walletSiteId: "wallet.laundry" | "wallet.study",
+): Site[] {
   const slotSet = new Set(
     walletSiteId === "wallet.laundry" ? weekendSlots[0] : weekendSlots[1],
   );
@@ -135,7 +138,15 @@ export function resolvePlacement(
   const hasStudy = house.sites.some((s) => s.id === "wallet.study");
 
   // Deterministic W42 fixture (seed 42): laundry wallet, fixed study key, fixed schedule
-  if (seed === 42) {
+  if (
+    seed === 42 &&
+    (!hasLaundry ||
+      isSiteReachable(
+        house,
+        reachableNoKeys,
+        house.sites.find((s) => s.id === "wallet.laundry"),
+      ))
+  ) {
     const walletSiteId: "wallet.laundry" | "wallet.study" = hasLaundry
       ? "wallet.laundry"
       : "wallet.study";
@@ -165,7 +176,8 @@ export function resolvePlacement(
     const mainGate = activeSites.find((s) => s.id === "gate.main");
     const sideGate = activeSites.find((s) => s.id === "gate.side");
 
-    const walletOk = !walletSite || isSiteReachable(house, reachableNoKeys, walletSite);
+    const walletOk =
+      !walletSite || isSiteReachable(house, reachableNoKeys, walletSite);
     const keyOk = !keySite || isSiteReachable(house, reachableNoKeys, keySite);
     const gateOk =
       (!mainGate && !sideGate) ||
@@ -229,7 +241,10 @@ export function listActorPatrols(house: House): Map<string, Place[]> {
   const out = new Map<string, Place[]>();
   for (const [id, arr] of grouped) {
     arr.sort((a, b) => a.idx - b.idx);
-    out.set(id, arr.map((x) => x.at));
+    out.set(
+      id,
+      arr.map((x) => x.at),
+    );
   }
   return out;
 }
@@ -247,7 +262,8 @@ export function findConnectingLink(
   for (const first of house.links) {
     if (first.from.area !== fromArea || first.requires) continue;
     const second = house.links.find(
-      (l) => l.from.area === first.to.area && l.to.area === toArea && !l.requires,
+      (l) =>
+        l.from.area === first.to.area && l.to.area === toArea && !l.requires,
     );
     if (second) return first;
   }

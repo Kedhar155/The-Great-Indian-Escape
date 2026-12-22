@@ -1,5 +1,5 @@
 import { balance, sampleView } from "../shared/config";
-import type { Config, Point, View } from "../shared/types";
+import type { LegacyConfig as Config, Point, View } from "../shared/types";
 import type { SiblingContract } from "./contract";
 import { createDirectorState, createRandom } from "./director";
 import { household } from "./intelligence";

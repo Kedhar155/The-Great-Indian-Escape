@@ -1,9 +1,9 @@
-import type { Config } from "../shared/types";
+import type { Config } from "../shared/v2";
 
-export function nextRun(
-  config: Config,
+export function nextRun<T extends Config>(
+  config: T,
   command: "start" | "retry" | "new",
-): Config {
+): T {
   // randomUUID is unavailable on non-secure LAN preview origins.
   const runId =
     crypto.randomUUID?.() ??

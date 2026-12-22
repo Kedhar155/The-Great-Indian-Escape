@@ -1,3 +1,4 @@
+import type { Area, House, RunInfo } from "./v2";
 export type Point = { x: number; y: number };
 export type Level = "home" | "weekend" | "invasion";
 export type Difficulty = "easy" | "medium" | "hard";
@@ -20,14 +21,19 @@ export type Target =
   | "sibling"
   | "chithi";
 export type Action =
-  { type: "interact"; target: Target } | { type: "choice"; id: string };
+  | { type: "use"; id: string }
+  | { type: "travel"; id: string }
+  | { type: "interact"; target: Target }
+  | { type: "choice"; id: string };
 export type Frame = {
+  area?: Area;
   dt: number;
   player: Point;
   gait: "idle" | "walk" | "run" | "crouch";
   actions: Action[];
 };
 export type Grid = {
+  house?: House;
   spawn: Point;
   objects: Partial<Record<Target, Point>>;
   stepOK: (from: Point, to: Point) => boolean;
@@ -35,6 +41,7 @@ export type Grid = {
   roomAt: (p: Point) => string;
 };
 export type Actor = {
+  area?: Area;
   id: string;
   pos: Point;
   facingDeg: number;
@@ -42,6 +49,7 @@ export type Actor = {
   suspicion: number;
 };
 export type View = {
+  run?: RunInfo;
   runId: string;
   phase: "playing" | "choice" | "result";
   left: number;
@@ -56,6 +64,7 @@ export type View = {
   prompt: string;
   choices: { id: string; label: string }[];
   alerts: {
+    area?: Area;
     id: number;
     text: string;
     cue: string;
@@ -66,6 +75,7 @@ export type View = {
   tip: string;
 };
 export type Command =
-  | { type: "start"; config: Config }
+  | { type: "menu" }
+  | { type: "start"; config: import("./v2").Config }
   | { type: "choice"; id: string }
   | { type: "pause" | "resume" | "retry" | "new" | "mute" };

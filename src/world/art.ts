@@ -12,7 +12,7 @@ const ink = "#392339",
   leaf = "#77ab54",
   steel = "#9db2bd";
 type Pair = [number, number];
-function pen(w: number, h: number, ox: number, oy: number) {
+export function pen(w: number, h: number, ox: number, oy: number) {
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
@@ -584,22 +584,34 @@ export function objectArt(name: string, frame = 0) {
 }
 export function person(id: string, f: number, back: boolean) {
   const { canvas, r, l, oval } = pen(48, 56, 24, 50);
-  const girl = ["amma", "chithi", "sibling"].includes(id),
+  const girl = [
+      "amma",
+      "chithi",
+      "sibling",
+      "paati",
+      "guest1",
+      "guest3",
+    ].includes(id),
     sari = girl && id !== "sibling",
     dad = id === "appa",
     hero = id === "student";
   const skin = "#bf623a",
     lit = "#f29352",
-    hair = "#27192e",
-    shirt = hero
-      ? "#ffac24"
-      : dad
-        ? "#fff3cf"
-        : id === "amma"
-          ? "#e73558"
-          : id === "sibling"
-            ? "#32c8ae"
-            : "#994dab",
+    hair = id === "paati" ? "#a69ca6" : "#27192e",
+    shirt =
+      id === "watchman"
+        ? "#6b9bbd"
+        : id.startsWith("guest")
+          ? [gold, leaf, rose, "#a080cf"][Number(id.slice(-1)) % 4]
+          : hero
+            ? "#ffac24"
+            : dad
+              ? "#fff3cf"
+              : id === "amma"
+                ? "#e73558"
+                : id === "sibling"
+                  ? "#32c8ae"
+                  : "#994dab",
     shade = hero ? "#c75028" : dad ? "#dca972" : sari ? "#942552" : teal;
   const step = f === 1 ? 2 : f === 2 ? -2 : 0,
     y = f === 3 ? 5 : step ? 1 : 0;
@@ -678,6 +690,15 @@ export function person(id: string, f: number, back: boolean) {
       r(2, t - 1, 1, 2, rose);
       r(-7, t + 5, 2, 2, gold);
       if (sari) for (let j = 0; j < 4; j++) oval(-9, t + j * 2, 1, 1, cream);
+    }
+  }
+  if (id === "watchman") {
+    oval(0, t - 8, 10, 4, "#294363");
+    r(-9, t - 9, 18, 3, "#608bb1");
+    r(-2, t - 10, 4, 4, gold);
+    if (!back) {
+      r(-6, t - 6, 18, 2, ink);
+      r(-1, t + 4, 7, 2, dark);
     }
   }
   return canvas;

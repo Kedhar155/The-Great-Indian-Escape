@@ -50,16 +50,37 @@ export type RecognizedCueId =
   | 'betrayal'
   | 'permission'
   | 'win'
-  | 'loss';
+  | 'loss'
+  | 'travel'
+  | 'report'
+  | 'bark'
+  | 'ring'
+  | 'search';
 
-export type RecognizedActorId = 'amma' | 'appa' | 'sibling' | 'chithi';
+export type RecognizedActorId =
+  | 'amma'
+  | 'appa'
+  | 'sibling'
+  | 'chithi'
+  | 'watchman'
+  | 'dog'
+  | 'paati';
 
 export type RecognizedItemId =
   | 'college_id'
   | 'biscuits'
   | 'lunchbox'
   | 'slippers'
-  | 'washed';
+  | 'washed'
+  | 'wallet'
+  | 'spare_key'
+  | 'keys'
+  | 'phone'
+  | 'shoes'
+  | 'marksheet'
+  | 'gift_bag'
+  | 'invitation'
+  | 'glass';
 
 export type SuspicionBand =
   | 'relaxed'
@@ -213,7 +234,48 @@ export const ACTOR_PROFILES: Readonly<Record<RecognizedActorId, ActorProfile>> =
     portraitJpg: '/ui/portraits/chithi.jpg',
     portraitSvg: '/ui/portraits/chithi.svg',
   },
+  watchman: {
+    id: 'watchman',
+    name: 'Watchman',
+    codename: 'GATE SENTINEL',
+    accentClass: 'pd-actor--appa',
+    portraitJpg: '/ui/portraits/appa.svg',
+    portraitSvg: '/ui/portraits/appa.svg',
+  },
+  dog: {
+    id: 'dog',
+    name: 'Family Dog',
+    codename: 'CHAOTIC NEUTRAL',
+    accentClass: 'pd-actor--sibling',
+    portraitJpg: '/ui/icons/status-acoustic.svg',
+    portraitSvg: '/ui/icons/status-acoustic.svg',
+  },
+  paati: {
+    id: 'paati',
+    name: 'Paati',
+    codename: 'GUARDIAN OF NUTRITION',
+    accentClass: 'pd-actor--amma',
+    portraitJpg: '/ui/portraits/amma.svg',
+    portraitSvg: '/ui/portraits/amma.svg',
+  },
 };
+
+export function resolveActorProfile(actorId: string): ActorProfile {
+  const norm = actorId.trim().toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(ACTOR_PROFILES, norm)) {
+    return ACTOR_PROFILES[norm as RecognizedActorId];
+  }
+  const clean = actorId.replace(/[_-]+/g, ' ').trim() || 'Relative';
+  const titled = clean.charAt(0).toUpperCase() + clean.slice(1);
+  return {
+    id: 'appa',
+    name: titled,
+    codename: 'HOUSEHOLD MEMBER',
+    accentClass: 'pd-actor--appa',
+    portraitJpg: '/ui/icons/status-noticeable.svg',
+    portraitSvg: '/ui/icons/status-noticeable.svg',
+  };
+}
 
 export interface ItemMeta {
   readonly id: string;
@@ -257,6 +319,69 @@ export const ITEM_CATALOG: Readonly<Record<RecognizedItemId, ItemMeta>> = {
     label: 'Washed Lunchbox',
     shortLabel: 'Washed',
     icon: '/ui/icons/item-washed.svg',
+    equippable: false,
+  },
+  wallet: {
+    id: 'wallet',
+    label: 'Wallet & Ticket',
+    shortLabel: 'Wallet',
+    icon: '/ui/icons/item-college_id.svg',
+    equippable: false,
+  },
+  spare_key: {
+    id: 'spare_key',
+    label: 'Spare Gate Key',
+    shortLabel: 'Spare Key',
+    icon: '/ui/icons/status-permission-granted.svg',
+    equippable: false,
+  },
+  keys: {
+    id: 'keys',
+    label: 'House Keys',
+    shortLabel: 'Keys',
+    icon: '/ui/icons/status-permission-granted.svg',
+    equippable: false,
+  },
+  phone: {
+    id: 'phone',
+    label: 'Phone (12%)',
+    shortLabel: 'Phone',
+    icon: '/ui/icons/status-noticeable.svg',
+    equippable: false,
+  },
+  shoes: {
+    id: 'shoes',
+    label: 'Shoes (Equipped)',
+    shortLabel: 'Shoes',
+    icon: '/ui/icons/item-slippers.svg',
+    equippable: true,
+  },
+  marksheet: {
+    id: 'marksheet',
+    label: 'Marksheet',
+    shortLabel: 'Marks',
+    icon: '/ui/icons/item-college_id.svg',
+    equippable: false,
+  },
+  gift_bag: {
+    id: 'gift_bag',
+    label: 'Gift Bag',
+    shortLabel: 'Gift Bag',
+    icon: '/ui/icons/item-unknown.svg',
+    equippable: false,
+  },
+  invitation: {
+    id: 'invitation',
+    label: 'Wedding Invitation',
+    shortLabel: 'Invite',
+    icon: '/ui/icons/item-college_id.svg',
+    equippable: false,
+  },
+  glass: {
+    id: 'glass',
+    label: 'Water Glass',
+    shortLabel: 'Water',
+    icon: '/ui/icons/status-acoustic.svg',
     equippable: false,
   },
 };

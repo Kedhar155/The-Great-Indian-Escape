@@ -55,8 +55,25 @@ const WAV_MANIFEST: Readonly<Record<string, string>> = {
   permission: '/audio/sfx-permission.wav',
   win: '/audio/sfx-win.wav',
   loss: '/audio/sfx-loss.wav',
+  travel: '/audio/sfx-travel.wav',
+  report: '/audio/sfx-report.wav',
+  bark: '/audio/sfx-bark.wav',
+  ring: '/audio/sfx-ring.wav',
+  search: '/audio/sfx-search.wav',
   ambience: '/audio/ambience-house.wav',
 };
+
+const HIGH_PRIORITY_CUES = new Set([
+  'bark',
+  'ring',
+  'clatter',
+  'report',
+  'search',
+  'spotted',
+  'betrayal',
+  'win',
+  'loss',
+]);
 
 function clamp01(v: number): number {
   if (!Number.isFinite(v)) return 0.8;
@@ -135,6 +152,7 @@ export class GameAudioManager {
   // Deduplication: runId -> Set of processed alert IDs
   private playedAlertsByRun = new Map<string, Set<number>>();
   private activeOneShots = new Set<AudioScheduledSourceNode>();
+  private suppressFootstepsUntil = 0;
 
   private readonly handleGesture: () => void;
   private readonly handleVisibility: () => void;
@@ -575,6 +593,13 @@ export class GameAudioManager {
   }
 
   public triggerGameplayCueAudio(cue: string): void {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (HIGH_PRIORITY_CUES.has(cue)) {
+      this.suppressFootstepsUntil = nowMs + 480;
+    } else if (cue === 'step' && nowMs < this.suppressFootstepsUntil) {
+      return;
+    }
+
     if (this.disposed || this.prefs.muted || this.focusLost || !this.unlocked) return;
 
     // Dramatic silence framing for signature moments
@@ -588,7 +613,12 @@ export class GameAudioManager {
 
     const known = Object.prototype.hasOwnProperty.call(WAV_MANIFEST, cue);
     const key = known ? cue : 'notify';
-    const gain = cue === 'step' ? 0.35 : cue === 'clatter' ? 0.92 : 0.78;
+    const gain =
+      cue === 'step'
+        ? 0.32
+        : cue === 'clatter' || cue === 'bark' || cue === 'ring'
+          ? 0.9
+          : 0.78;
 
     if (this.playDecodedBuffer(key, gain)) return;
     this.playProceduralFallback(key);
@@ -686,6 +716,28 @@ export class GameAudioManager {
         break;
       case 'step':
         this.synthPercPulse(135, 0.12, bus, now);
+        break;
+      case 'travel':
+        this.synthPercPulse(160, 0.18, bus, now);
+        this.synthPercPulse(145, 0.16, bus, now + 0.09);
+        this.synthPercPulse(130, 0.14, bus, now + 0.18);
+        break;
+      case 'bark':
+        this.synthNote(340, 0.14, 'sawtooth', 0.22, bus, now);
+        this.synthNote(300, 0.15, 'sawtooth', 0.2, bus, now + 0.2);
+        break;
+      case 'ring':
+        this.synthNote(659.25, 0.24, 'sine', 0.22, bus, now);
+        this.synthNote(523.25, 0.32, 'sine', 0.22, bus, now + 0.22);
+        break;
+      case 'report':
+        this.synthNote(587.33, 0.1, 'triangle', 0.18, bus, now);
+        this.synthNote(783.99, 0.12, 'triangle', 0.18, bus, now + 0.09);
+        this.synthNote(880.0, 0.16, 'triangle', 0.2, bus, now + 0.18);
+        break;
+      case 'search':
+        this.synthNote(165, 0.32, 'triangle', 0.2, bus, now);
+        this.synthNote(311.13, 0.28, 'sine', 0.14, bus, now + 0.04);
         break;
       default:
         this.synthNote(740, 0.08, 'sine', 0.1, bus, now);

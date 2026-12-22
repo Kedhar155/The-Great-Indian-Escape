@@ -1,39 +1,62 @@
 /**
- * PERMISSION DENIED — THE GREAT INDIAN ESCAPE
- * Production P3 Interface Entrypoint (mountUI)
+ * PERMISSION DENIED — THE GREAT INDIAN ESCAPE 2.0
+ * P3 Production Interface Entrypoint (mountUI)
  *
- * Strictly obeys the shared P1 ↔ P3 contract:
- *   export function mountUI(root: HTMLElement, send: (cmd: Command) => void): MountedUI
+ * Preserves the exact P1 ↔ P3 contract:
+ *   export function mountUI(root: HTMLElement, send: (cmd: Command) => void, options?: MountUIOptions): MountedUI
  *   returns { render(view: View | null, paused: boolean): void, dispose(): void }
  *
- * - Read-only consumer of View snapshots (never mutates simulation state).
- * - Owns dialogue keys 1–3 only (plus menu navigation when view === null).
- * - P1 owns WASD/Arrows, Shift, C, E, Escape, and R.
- * - Deduplicates alerts/audio cues strictly by (runId, alertId).
- * - Cleans up all timers, listeners, and transient audio on retry/new run/dispose.
+ * - Screen flow: Title → Chapter & Difficulty Select → Arjun Message → Enter Bedroom → Play → Result → Retry / New Run / Chapters.
+ * - Forward-compatible with v2 View.run (RunInfo: area, household alert, tasks, hidden, answerSeconds, outcome) while staying 100% runnable on v1 View.
+ * - Versioned local persistence (unlocks, best times per chapter/difficulty, volume/mute/reducedMotion), one win per runId, never erases on loss.
+ * - Deduplicates alerts/cues strictly by (runId, alertId); resets prompts, toasts, focus, and transient audio on new run.
  */
 
 import type { Command, Config, View } from "../shared/types";
 import { weekend } from "../shared/config";
 import { GameAudioManager } from "./audio";
 import {
-  ACTOR_PROFILES,
   DIFFICULTY_DURATION_SECONDS,
   SUSPICION_BANDS,
   formatDeadlineClocks,
+  resolveActorProfile,
   resolveEndingTreatment,
   resolveItemMeta,
   resolveSuspicionBand,
-  type RecognizedActorId,
   type SuspicionBand,
 } from "./contract";
+import { ProgressStore, type StorageLike } from "./storage";
 import { ensureUIStyles } from "./styles";
+import {
+  AREA_LABELS,
+  CAMPAIGN_CHAPTERS,
+  CHAPTER_BY_ID,
+  DIFFICULTY_BY_ID,
+  DIFFICULTY_OPTIONS,
+  HOUSEHOLD_ALERT_BANDS,
+  V2_CUE_CAPTIONS,
+  isV2View,
+  resolveHouseholdAlertBand,
+  type Area,
+  type HouseholdAlertBand,
+  type V2Command,
+  type V2Config,
+  type V2Difficulty,
+  type V2Level,
+  type V2View,
+} from "./v2";
 
 export type MountedUI = {
   render(view: View | null, paused: boolean): void;
   dispose(): void;
 };
 
+export interface MountUIOptions {
+  storage?: StorageLike | null;
+  campaignMode?: "slice" | "complete";
+}
+
+type MenuScreen = "title" | "campaign" | "opening";
 type MenuModal = "none" | "controls" | "settings";
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -56,11 +79,20 @@ function img(src: string, alt: string, className = ""): HTMLImageElement {
   return i;
 }
 
-function detectSpeaker(view: View): RecognizedActorId | null {
-  if (view.choices.some(c => c.id === "promise")) return "amma";
-  if (view.choices.some(c => c.id === "hire")) return "sibling";
+function formatSecondsMMSS(sec: number): string {
+  const whole = Math.max(0, Math.round(Number.isFinite(sec) ? sec : 0));
+  const m = Math.floor(whole / 60);
+  const s = whole % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function detectSpeakerId(view: View | V2View): string {
+  if (view.choices.some((c) => c.id === "promise")) return "amma";
+  if (view.choices.some((c) => c.id === "hire")) return "sibling";
   const text = `${view.prompt} ${view.choices.map((c) => c.label).join(" ")}`.toLowerCase();
-  // Check sibling/mercenary cues FIRST so "₹50, or I tell Amma." never resolves to Amma!
+  if (text.includes("watchman")) return "watchman";
+  if (text.includes("paati")) return "paati";
+  if (text.includes("dog")) return "dog";
   if (
     text.includes("₹50") ||
     text.includes("counter with") ||
@@ -70,10 +102,8 @@ function detectSpeaker(view: View): RecognizedActorId | null {
   ) {
     return "sibling";
   }
-  if (text.includes("chithi")) {
-    return "chithi";
-  }
-  if (text.includes("appa") || text.includes("marks")) {
+  if (text.includes("chithi")) return "chithi";
+  if (text.includes("appa") || text.includes("marks") || text.includes("shoes") || text.includes("water?")) {
     return "appa";
   }
   if (
@@ -84,81 +114,92 @@ function detectSpeaker(view: View): RecognizedActorId | null {
   ) {
     return "amma";
   }
-  return "sibling";
+  return "appa";
 }
 
 function parsePromptParts(raw: string): { key: string | null; main: string; sub: string } {
   const trimmed = raw.trim();
   if (!trimmed) return { key: null, main: "", sub: "" };
-  const stripped = trimmed.startsWith("E  ") ? trimmed.slice(3).trim() : trimmed;
-  const key = trimmed.startsWith("E  ") ? "E" : null;
-  const parts = stripped.split("•").map((s) => s.trim()).filter(Boolean);
+  const hasE = trimmed.startsWith("E  ") || trimmed.startsWith("[E]");
+  const stripped = trimmed.startsWith("E  ")
+    ? trimmed.slice(3).trim()
+    : trimmed.startsWith("[E]")
+      ? trimmed.slice(3).trim()
+      : trimmed;
+  const parts = stripped
+    .split("•")
+    .map((s) => s.trim())
+    .filter(Boolean);
   return {
-    key,
+    key: hasE ? "E" : null,
     main: parts[0] ?? stripped,
     sub: parts.slice(1).join(" • "),
   };
 }
 
-function makeStartConfig(): Config {
-  const hasDemo =
-    import.meta.env.DEV &&
-    new URLSearchParams(window.location.search).has("demo");
-  return {
-    ...weekend,
-    demo: hasDemo,
-  };
-}
-
-const REDUCED_MOTION_KEY = "pd_reduced_motion_v1";
-
-function loadReducedMotion(): boolean {
-  try {
-    return typeof window !== "undefined" && window.localStorage?.getItem(REDUCED_MOTION_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
-
-function saveReducedMotion(v: boolean): void {
-  try {
-    window.localStorage?.setItem(REDUCED_MOTION_KEY, String(v));
-  } catch {
-    // ignore
-  }
-}
-
-export function mountUI(root: HTMLElement, send: (cmd: Command) => void): MountedUI {
+export function mountUI(
+  root: HTMLElement,
+  send: (cmd: Command) => void,
+  options?: MountUIOptions,
+): MountedUI {
   ensureUIStyles(document);
 
+  const store = new ProgressStore({
+    storage: options?.storage,
+    campaignMode: options?.campaignMode ?? "slice",
+  });
   const audio = new GameAudioManager();
-  let disposed = false;
 
-  // Root container setup (pointer-events: none preserved on #ui root!)
+  // Sync audio & reduced-motion preferences from versioned ProgressStore
+  const initialPrefs = store.getPrefs();
+  audio.setMasterVolume(initialPrefs.masterVolume);
+  audio.setMusicVolume(initialPrefs.musicVolume);
+  audio.setSfxVolume(initialPrefs.sfxVolume);
+  audio.setMuted(initialPrefs.muted);
+
+  let disposed = false;
+  let reducedMotion = initialPrefs.reducedMotion;
+
   const shell = el("div", "pd-root");
-  const grain = el("div", "pd-grain");
-  shell.appendChild(grain);
+  shell.setAttribute("data-reduced-motion", String(reducedMotion));
+  shell.appendChild(el("div", "pd-grain"));
   root.replaceChildren(shell);
 
-  let reducedMotion = loadReducedMotion();
-  shell.setAttribute("data-reduced-motion", String(reducedMotion));
+  // Selection state — strictly independent from active live run
+  let selectedChapter: V2Level = store.isChapterUnlocked(initialPrefs.selectedChapter)
+    ? initialPrefs.selectedChapter
+    : store.getUnlockedChapters()[0] ?? "weekend";
+  let selectedDifficulty: V2Difficulty = initialPrefs.selectedDifficulty;
+  let activeRunChapter: V2Level = selectedChapter;
+  let activeRunDifficulty: V2Difficulty = selectedDifficulty;
 
-  // Local presentation state
-  let currentView: View | null = null;
+  // Menu navigation state
+  let menuScreen: MenuScreen = "title";
+  let menuModal: MenuModal = "none";
+  let menuSelectionIndex = 0;
+
+  // Live run state
+  let currentView: V2View | null = null;
   let currentPaused = false;
   let currentRunId = "";
   let totalDuration = DIFFICULTY_DURATION_SECONDS.medium;
-  let lastBand: SuspicionBand | null = null;
+  let lastSuspBand: SuspicionBand | null = null;
+  let lastHouseholdBand: HouseholdAlertBand | null = null;
+  let lastArea: Area | null = null;
   let lastCash: number | null = null;
   let cashFlashTimer: ReturnType<typeof setTimeout> | null = null;
-  let menuModal: MenuModal = "none";
-  let openingActive = false;
-  let openingSeenThisSession = false;
-  let menuSelectionIndex = 0;
+  let floorBannerTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // Deduplicated alert tracking
+  // Deduplicated alerts & transient timers
   const seenAlerts = new Set<number>();
-  let activeToasts: { id: number; text: string; cue: string; expiresAt: number }[] = [];
+  let activeToasts: {
+    id: number;
+    text: string;
+    cue: string;
+    caption: string;
+    priority: "high" | "normal" | "low";
+    expiresAt: number;
+  }[] = [];
   let showpiece: {
     id: number;
     kind: "betrayal" | "clatter" | "permission";
@@ -172,46 +213,63 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
   let cancelGagVisible = false;
   let cancelGagTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // Dirty-render stamps to avoid DOM thrashing every 60fps tick
+  // Render stamps (prevents unnecessary 60fps DOM churn)
   let lastTitleStamp = "";
+  let lastCampaignStamp = "";
   let lastHudStamp = "";
   let lastDialogStamp = "";
   let lastModalStamp = "";
   let lastResultStamp = "";
   let lastTickSoundSec = -1;
 
-  // Persistent DOM layers (updated surgically)
+  // Persistent DOM layers
   const titleLayer = el("section", "pd-title-screen");
   titleLayer.setAttribute("aria-label", "Permission Denied Main Menu");
 
+  const campaignLayer = el("section", "pd-campaign-overlay");
+  campaignLayer.hidden = true;
+  campaignLayer.setAttribute("aria-label", "Chapter and Difficulty Selection");
+
   const openingLayer = el("section", "pd-opening-overlay");
   openingLayer.hidden = true;
-  openingLayer.setAttribute("aria-label", "Opening Message");
+  openingLayer.setAttribute("aria-label", "Opening Message from Arjun");
 
   const hudLayer = el("div", "pd-hud");
   hudLayer.hidden = true;
   const vignette = el("div", "pd-vignette");
   const letterboxTop = el("div", "pd-letterbox-top");
   const letterboxBot = el("div", "pd-letterbox-bottom");
+  const floorBanner = el("div", "pd-floor-banner");
+  floorBanner.hidden = true;
   const showpieceStage = el("div", "pd-showpiece-stage");
   const toastStack = el("div", "pd-toast-stack");
   toastStack.setAttribute("aria-live", "polite");
 
+  // Top HUD: Top-left (Area + Task + Optional Checklist) | Top-center (Clock) | Top-right (Household Alert + Cash + Controls)
   const hudTop = el("div", "pd-hud-top");
   const objectiveBox = el("div", "pd-objective-box");
-  const objectiveLabel = el("div", "pd-micro-label", "OBJECTIVE");
+  const objectiveHdr = el("div", "pd-micro-label");
+  const areaChip = el("span", "pd-area-chip", "APARTMENT");
+  const objectiveHdrText = el("span", "", "TASK");
+  objectiveHdr.append(areaChip, objectiveHdrText);
   const objectiveText = el("div", "pd-objective-text");
-  objectiveBox.append(objectiveLabel, objectiveText);
+  const taskList = el("ul", "pd-task-list");
+  taskList.hidden = true;
+  objectiveBox.append(objectiveHdr, objectiveText, taskList);
 
   const deadlineBox = el("div", "pd-deadline-box");
   const deadlineFictional = el("div", "pd-deadline-fictional", "5:30 PM");
   const deadlineSub = el("div", "pd-deadline-sub");
-  const deadlineSubLabel = el("span", "", "LEFT");
   const deadlineReal = el("span", "pd-deadline-real", "03:00");
-  deadlineSub.append(deadlineSubLabel, deadlineReal);
+  deadlineSub.append(el("span", "", "LEFT"), deadlineReal);
   deadlineBox.append(deadlineFictional, deadlineSub);
 
   const statusCluster = el("div", "pd-status-cluster");
+  const householdPill = el("div", "pd-household-pill");
+  householdPill.setAttribute("data-alert", "routine");
+  const householdText = el("span", "", "ROUTINE 0%");
+  householdPill.append(householdText);
+
   const cashPill = el("div", "pd-cash-pill");
   const cashValue = el("span", "", "₹70");
   cashPill.append(cashValue);
@@ -229,6 +287,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
   hudMuteBtn.addEventListener("click", () => {
     audio.unlock();
     const muted = audio.toggleMute();
+    store.updatePrefs({ muted });
     syncMuteIcons(muted);
     send({ type: "mute" });
   });
@@ -245,9 +304,17 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     send({ type: "pause" });
   });
 
-  statusCluster.append(cashPill, permPill, hudMuteBtn, hudPauseBtn);
+  statusCluster.append(householdPill, cashPill, permPill, hudMuteBtn, hudPauseBtn);
   hudTop.append(objectiveBox, deadlineBox, statusCluster);
 
+  const hidingBanner = el(
+    "div",
+    "pd-hiding-banner",
+    "HIDING IN COVER — Press E or move to leave",
+  );
+  hidingBanner.hidden = true;
+
+  // Bottom HUD: Individual Suspicion + Trust | Contextual E Prompt | Compact Inventory
   const hudBottom = el("div", "pd-hud-bottom");
   const metersPanel = el("div", "pd-meters-panel");
   const suspHeader = el("div", "pd-suspicion-header");
@@ -260,8 +327,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
 
   const suspTrack = el("div", "pd-bar-track");
   const suspFill = el("div", "pd-bar-fill pd-bar-fill--suspicion");
-  const suspTicks = el("div", "pd-bar-ticks");
-  suspTrack.append(suspFill, suspTicks);
+  suspTrack.append(suspFill, el("div", "pd-bar-ticks"));
 
   const observerStrip = el("div", "pd-observer-strip");
 
@@ -296,8 +362,10 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     vignette,
     letterboxTop,
     letterboxBot,
+    floorBanner,
     showpieceStage,
     toastStack,
+    hidingBanner,
     hudTop,
     hudBottom,
   );
@@ -313,6 +381,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
 
   shell.append(
     titleLayer,
+    campaignLayer,
     openingLayer,
     hudLayer,
     dialogueLayer,
@@ -328,13 +397,32 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
   }
   syncMuteIcons(audio.isMuted());
 
+  function sendV2(cmd: V2Command): void {
+    send(cmd as Command);
+  }
+
+  function buildChosenConfig(): V2Config {
+    const hasDemo =
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).has("demo");
+    return {
+      runId: selectedChapter,
+      seed: weekend.seed,
+      level: selectedChapter,
+      difficulty: selectedDifficulty,
+      demo: hasDemo,
+    };
+  }
+
   function clearRunTransients(): void {
     seenAlerts.clear();
     activeToasts = [];
     showpiece = null;
     cancelGagVisible = false;
     lastCash = null;
-    lastBand = null;
+    lastSuspBand = null;
+    lastHouseholdBand = null;
+    lastArea = null;
     lastTickSoundSec = -1;
     if (showpieceTimer) {
       clearTimeout(showpieceTimer);
@@ -348,44 +436,67 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       clearTimeout(cashFlashTimer);
       cashFlashTimer = null;
     }
+    if (floorBannerTimer) {
+      clearTimeout(floorBannerTimer);
+      floorBannerTimer = null;
+    }
     showpieceStage.replaceChildren();
     toastStack.replaceChildren();
+    floorBanner.hidden = true;
+    hidingBanner.hidden = true;
     hudLayer.removeAttribute("data-cinematic");
     cashPill.removeAttribute("data-flash");
-    const oldDelta = cashPill.querySelector(".pd-cash-delta");
-    oldDelta?.remove();
+    cashPill.querySelector(".pd-cash-delta")?.remove();
+    if (document.activeElement instanceof HTMLElement && shell.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
     audio.resetTransientAudio();
   }
 
-  function startRunFlow(): void {
+  function openCampaignSelect(): void {
     audio.unlock();
     audio.playUI("confirm");
-    if (!openingSeenThisSession) {
-      openingSeenThisSession = true;
-      openingActive = true;
-      renderOpeningOverlay();
-      audio.playUI("phone");
-      return;
-    }
-    send({ type: "start", config: makeStartConfig() });
+    menuScreen = "campaign";
+    titleLayer.hidden = true;
+    openingLayer.hidden = true;
+    lastCampaignStamp = "";
+    renderCampaignScreen();
+  }
+
+  function openArjunIntro(): void {
+    audio.unlock();
+    audio.playUI("phone");
+    menuScreen = "opening";
+    titleLayer.hidden = true;
+    campaignLayer.hidden = true;
+    renderOpeningOverlay();
   }
 
   function commitStartFromOpening(): void {
-    if (!openingActive) return;
-    openingActive = false;
+    if (menuScreen !== "opening") return;
+    menuScreen = "title";
     openingLayer.hidden = true;
     openingLayer.replaceChildren();
+    activeRunChapter = selectedChapter;
+    activeRunDifficulty = selectedDifficulty;
     audio.playUI("confirm");
-    send({ type: "start", config: makeStartConfig() });
+    sendV2({ type: "start", config: buildChosenConfig() });
   }
 
   function renderOpeningOverlay(): void {
+    const chapter = CHAPTER_BY_ID[selectedChapter];
+    const diff = DIFFICULTY_BY_ID[selectedDifficulty];
     openingLayer.hidden = false;
     openingLayer.replaceChildren();
-    titleLayer.hidden = true;
 
     const card = el("div", "pd-opening-card");
-    const timeHdr = el("div", "pd-opening-time", "SATURDAY • 5:30 PM • BEDROOM");
+    card.append(
+      el(
+        "div",
+        "pd-opening-time",
+        `SATURDAY • 5:30 PM • ${chapter.title.toUpperCase()} (${diff.label.toUpperCase()})`,
+      ),
+    );
 
     const phone = el("div", "pd-phone-screen");
     const sb = el("div", "pd-phone-statusbar");
@@ -397,53 +508,199 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     const b1 = el("div", "pd-chat-bubble pd-chat-bubble--arjun");
     b1.append(
       el("span", "pd-chat-sender", "ARJUN"),
-      el("span", "", "“Bro we’re all here. Where are you?”"),
+      el("span", "", `“${chapter.arjunMessage}”`),
     );
 
     const b2 = el("div", "pd-chat-bubble pd-chat-bubble--player");
     b2.append(
       el("span", "pd-chat-sender", "YOU"),
-      el("span", "", "“Two minutes da. Almost there.”"),
+      el("span", "", `“${chapter.playerReply}”`),
     );
 
     phone.append(sb, b1, b2);
 
     const mission = el("div", "pd-opening-mission");
     mission.append(
-      el("div", "pd-opening-mission-label", "MISSION STARTED"),
-      el("div", "pd-opening-mission-goal", "REACH THE APARTMENT GATE BEFORE 5:45 PM"),
+      el("div", "pd-opening-mission-label", `DESTINATION • ${chapter.destination.toUpperCase()}`),
+      el("div", "pd-opening-mission-goal", chapter.objective.toUpperCase()),
     );
 
     const actions = el("div", "pd-opening-actions");
+    actions.style.gap = "0.6rem";
+    const backBtn = el("button", "pd-btn", "BACK");
+    backBtn.type = "button";
+    backBtn.addEventListener("click", () => {
+      audio.playUI("back");
+      openCampaignSelect();
+    });
     const goBtn = el("button", "pd-btn pd-btn--primary", "ENTER BEDROOM  ↵");
     goBtn.type = "button";
     goBtn.addEventListener("click", commitStartFromOpening);
-    actions.append(goBtn);
+    actions.append(backBtn, goBtn);
 
-    card.append(timeHdr, phone, mission, actions);
+    card.append(phone, mission, actions);
     openingLayer.append(card);
     goBtn.focus({ preventScroll: true });
   }
 
+  function renderCampaignScreen(): void {
+    const progress = store.getState();
+    const stamp = JSON.stringify([
+      selectedChapter,
+      selectedDifficulty,
+      progress.completedChapters,
+      progress.bestTimes,
+    ]);
+    if (stamp === lastCampaignStamp && !campaignLayer.hidden) return;
+    lastCampaignStamp = stamp;
+
+    campaignLayer.hidden = false;
+    campaignLayer.replaceChildren();
+
+    const panel = el("div", "pd-campaign-panel");
+    const hdr = el("div", "pd-modal-header");
+    hdr.append(el("h2", "pd-modal-title", "CAMPAIGN & DIFFICULTY"));
+    const backBtn = el("button", "pd-btn", "BACK");
+    backBtn.type = "button";
+    backBtn.addEventListener("click", () => {
+      audio.playUI("back");
+      menuScreen = "title";
+      campaignLayer.hidden = true;
+      lastTitleStamp = "";
+      renderTitleScreen();
+    });
+    hdr.append(backBtn);
+    panel.append(hdr);
+
+    // Chapter cards (show playable unlocked + locked with requirements; no inert broken modes)
+    const grid = el("div", "pd-campaign-grid");
+    for (const ch of CAMPAIGN_CHAPTERS) {
+      const unlocked = store.isChapterUnlocked(ch.id);
+      const completed = progress.completedChapters.includes(ch.id);
+      const best = store.getBestTime(ch.id, selectedDifficulty);
+
+      const card = el("button", "pd-chapter-card");
+      card.type = "button";
+      card.disabled = !unlocked;
+      card.setAttribute("data-selected", String(ch.id === selectedChapter));
+      card.setAttribute("data-chapter", ch.id);
+
+      const numRow = el("div", "pd-chapter-num");
+      numRow.append(
+        el("span", "", `CH ${String(ch.order).padStart(2, "0")}`),
+        el(
+          "span",
+          "",
+          !unlocked
+            ? "LOCKED"
+            : best !== null
+              ? `BEST ${formatSecondsMMSS(best)}`
+              : completed
+                ? "CLEARED"
+                : "READY",
+        ),
+      );
+
+      card.append(
+        numRow,
+        el("div", "pd-chapter-title", ch.title),
+        el(
+          "div",
+          "pd-chapter-desc",
+          unlocked ? ch.situation : ch.unlockRequirement,
+        ),
+      );
+
+      if (unlocked) {
+        card.addEventListener("click", () => {
+          audio.playUI("nav");
+          selectedChapter = ch.id;
+          store.updatePrefs({ selectedChapter });
+          lastCampaignStamp = "";
+          renderCampaignScreen();
+        });
+      }
+      grid.append(card);
+    }
+    panel.append(grid);
+
+    // Selected chapter detail summary
+    const activeCh = CHAPTER_BY_ID[selectedChapter];
+    const detail = el("div", "pd-chapter-detail");
+    const addDetail = (k: string, v: string) => {
+      const box = el("div");
+      box.append(el("div", "pd-micro-label", k), el("div", "", v));
+      detail.append(box);
+    };
+    addDetail("SITUATION", activeCh.situation);
+    addDetail("DESTINATION", activeCh.destination);
+    addDetail("MAIN OBJECTIVE", activeCh.objective);
+    panel.append(detail);
+
+    // Difficulty selector (Normal -> medium, Indian Parents -> parents)
+    const diffSection = el("div");
+    diffSection.append(el("div", "pd-micro-label", "DIFFICULTY"));
+    const diffGrid = el("div", "pd-diff-grid");
+    diffGrid.style.marginTop = "0.4rem";
+
+    for (const d of DIFFICULTY_OPTIONS) {
+      const btn = el("button", "pd-diff-btn");
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", String(d.id === selectedDifficulty));
+      btn.setAttribute("data-difficulty", d.id);
+      btn.append(
+        el("span", "pd-diff-name", d.label),
+        el("span", "pd-diff-meta", d.effectSummary),
+      );
+      btn.addEventListener("click", () => {
+        audio.playUI("nav");
+        selectedDifficulty = d.id;
+        store.updatePrefs({ selectedDifficulty });
+        lastCampaignStamp = "";
+        renderCampaignScreen();
+      });
+      diffGrid.append(btn);
+    }
+    diffSection.append(diffGrid);
+    panel.append(diffSection);
+
+    const footer = el("div", "pd-result-actions");
+    const startBtn = el("button", "pd-btn pd-btn--primary", "CONTINUE TO ARJUN  ↵");
+    startBtn.type = "button";
+    startBtn.addEventListener("click", openArjunIntro);
+    footer.append(startBtn);
+    panel.append(footer);
+
+    campaignLayer.append(panel);
+    startBtn.focus({ preventScroll: true });
+  }
+
   function renderTitleScreen(): void {
-    const stamp = JSON.stringify([menuModal, audio.isMuted(), menuSelectionIndex]);
+    const ch = CHAPTER_BY_ID[selectedChapter];
+    const diff = DIFFICULTY_BY_ID[selectedDifficulty];
+    const stamp = JSON.stringify([
+      menuModal,
+      audio.isMuted(),
+      menuSelectionIndex,
+      selectedChapter,
+      selectedDifficulty,
+    ]);
     if (stamp === lastTitleStamp && !titleLayer.hidden) return;
     lastTitleStamp = stamp;
 
     titleLayer.hidden = false;
     titleLayer.replaceChildren();
-
-
-    const scrim = el("div", "pd-title-sunbeam");
     titleLayer.style.background = "transparent";
 
+    const scrim = el("div", "pd-title-sunbeam");
     const content = el("div", "pd-title-content");
 
-    // Top bar
     const topbar = el("div", "pd-title-topbar");
-    const tag = el("div", "pd-dossier-tag", "SATURDAY • 5:30 PM • DOMESTIC DOSSIER");
-    const topActions = el("div", "pd-title-top-actions");
+    topbar.append(
+      el("div", "pd-dossier-tag", "SATURDAY • 5:30 PM • DOMESTIC DOSSIER"),
+    );
 
+    const topActions = el("div", "pd-title-top-actions");
     const muteBtn = el("button", "pd-icon-btn");
     muteBtn.type = "button";
     muteBtn.setAttribute("aria-label", audio.isMuted() ? "Unmute Audio" : "Mute Audio");
@@ -455,31 +712,35 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     );
     muteBtn.addEventListener("click", () => {
       audio.unlock();
-      syncMuteIcons(audio.toggleMute());
+      const muted = audio.toggleMute();
+      store.updatePrefs({ muted });
+      syncMuteIcons(muted);
       send({ type: "mute" });
       lastTitleStamp = "";
       renderTitleScreen();
     });
     topActions.append(muteBtn);
-    topbar.append(tag, topActions);
+    topbar.append(topActions);
 
-    // Center-left logo lockup + Arjun teaser + menu options
     const main = el("div", "pd-title-main");
-    const logo = img("/ui/logo-full.svg", "Permission Denied — The Great Indian Escape", "pd-title-logo");
+    main.append(
+      img("/ui/logo-full.svg", "Permission Denied — The Great Indian Escape", "pd-title-logo"),
+    );
 
     const teaser = el("div", "pd-phone-teaser");
     const teaserBody = el("div");
     teaserBody.append(
       el("div", "pd-phone-meta", "ARJUN • 5:30 PM • 12% BATTERY"),
-      el("div", "pd-phone-msg", "“Bro we’re all here. Where are you?” — “Two minutes da.”"),
+      el("div", "pd-phone-msg", `“${ch.arjunMessage}”`),
     );
     teaser.append(teaserBody);
+    main.append(teaser);
 
     const nav = el("nav", "pd-menu-nav");
     nav.setAttribute("aria-label", "Main Menu");
 
     const items: { label: string; hint: string; action: () => void }[] = [
-      { label: "Play", hint: "↵", action: startRunFlow },
+      { label: "Play", hint: "↵", action: openCampaignSelect },
       {
         label: "Controls",
         hint: "KEYS",
@@ -521,17 +782,15 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       btn.addEventListener("click", item.action);
       nav.append(btn);
     });
+    main.append(nav);
 
-    main.append(logo, teaser, nav);
-
-    // Compact footer key hints
     const footer = el("div", "pd-title-footer");
     const kbd = el("div", "pd-kbd-strip");
     for (const [k, d] of [
       ["WASD", "Move"],
       ["Shift", "Run"],
       ["C", "Crouch"],
-      ["E", "Interact"],
+      ["E", "Use"],
       ["1–3", "Choices"],
       ["Esc", "Pause"],
     ]) {
@@ -539,7 +798,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       wrap.append(el("span", "pd-kbd", k), el("span", "", ` ${d}`));
       kbd.append(wrap);
     }
-    footer.append(kbd, el("span", "", "THE WEEKEND • MEDIUM"));
+    footer.append(kbd, el("span", "", `${ch.title.toUpperCase()} • ${diff.label.toUpperCase()}`));
 
     content.append(topbar, main, footer);
     titleLayer.append(scrim, content);
@@ -588,35 +847,38 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       el("div", "pd-showpiece-detail", showpiece.detail),
     );
     card.append(body);
-
-    if (showpiece.stamp) {
-      card.append(img(showpiece.stamp, "", "pd-showpiece-stamp"));
-    }
-
-    const sweep = el("div", "pd-showpiece-sweep");
-    card.append(sweep);
+    if (showpiece.stamp) card.append(img(showpiece.stamp, "", "pd-showpiece-stamp"));
+    card.append(el("div", "pd-showpiece-sweep"));
     showpieceStage.append(card);
   }
 
   function renderToastsDOM(): void {
     const now = performance.now();
-    activeToasts = activeToasts.filter((t) => t.expiresAt > now).slice(-3);
+    // Give warnings priority over jokes / normal alerts
+    const live = activeToasts.filter((t) => t.expiresAt > now);
+    live.sort((a, b) => {
+      const rank = { high: 0, normal: 1, low: 2 };
+      return rank[a.priority] - rank[b.priority] || b.id - a.id;
+    });
+    activeToasts = live.slice(0, 3);
     toastStack.replaceChildren();
     for (const t of activeToasts) {
-      const node = el("div", "pd-toast", t.text);
+      const node = el("div", "pd-toast");
       node.setAttribute("data-cue", t.cue);
+      if (t.caption) {
+        node.append(el("span", "pd-caption-pill", `[${t.caption}]`));
+      }
+      node.append(el("span", "", t.text));
       toastStack.append(node);
     }
   }
 
-  function processAlerts(view: View): void {
+  function processAlerts(view: V2View): void {
     let toastChanged = false;
     for (const alert of view.alerts) {
       if (seenAlerts.has(alert.id)) continue;
       seenAlerts.add(alert.id);
 
-      // A quick turn at the edge of a cone can repeat the same warning.
-      if (alert.cue === "spotted" && activeToasts.some(t => t.text === alert.text && t.expiresAt > performance.now())) continue;
       audio.processAlertCue(view.runId, alert.id, alert.cue);
 
       if (alert.cue === "step" && !alert.text) continue;
@@ -639,7 +901,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
           alert.id,
           "clatter",
           "ACOUSTIC INCIDENT DETECTED",
-          alert.text || "Steel tumbler.",
+          alert.text || "Steel tumbler clattered.",
           "/ui/icons/status-acoustic.svg",
           undefined,
           2400,
@@ -660,12 +922,16 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
         continue;
       }
 
-      if (alert.text) {
+      const cueMeta = V2_CUE_CAPTIONS[alert.cue];
+      const text = alert.text || (cueMeta ? cueMeta.tag : "");
+      if (text) {
         activeToasts.push({
           id: alert.id,
-          text: alert.text,
+          text,
           cue: alert.cue,
-          expiresAt: performance.now() + 2600,
+          caption: cueMeta?.tag ?? "",
+          priority: cueMeta?.priority ?? "normal",
+          expiresAt: performance.now() + 2800,
         });
         toastChanged = true;
       }
@@ -675,18 +941,40 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     }
   }
 
-  function renderHud(view: View, band: SuspicionBand): void {
+  function renderHud(
+    view: V2View,
+    suspBand: SuspicionBand,
+    householdBand: HouseholdAlertBand,
+  ): void {
+    const v2 = isV2View(view);
     const clock = formatDeadlineClocks(view.left, totalDuration);
     const wholeSec = Math.ceil(Math.max(0, view.left));
     const suspRounded = Math.ceil(Math.max(0, Math.min(100, view.suspicion)));
+    const householdVal = v2 ? Math.ceil(Math.max(0, Math.min(100, view.run.household))) : suspRounded;
 
-    // Subtle ticking when deadline enters critical (< 15s)
-    if (view.phase === "playing" && !currentPaused && clock.urgency === "critical" && wholeSec !== lastTickSoundSec && wholeSec > 0) {
+    // Brief floor change banner when area changes in v2
+    if (v2 && lastArea !== null && view.run.area !== lastArea) {
+      floorBanner.textContent = `FLOOR → ${AREA_LABELS[view.run.area]}`;
+      floorBanner.hidden = false;
+      if (floorBannerTimer) clearTimeout(floorBannerTimer);
+      floorBannerTimer = setTimeout(() => {
+        floorBanner.hidden = true;
+        floorBannerTimer = null;
+      }, 1800);
+    }
+    if (v2) lastArea = view.run.area;
+
+    if (
+      view.phase === "playing" &&
+      !currentPaused &&
+      clock.urgency === "critical" &&
+      wholeSec !== lastTickSoundSec &&
+      wholeSec > 0
+    ) {
       lastTickSoundSec = wholeSec;
       audio.playUI("tick");
     }
 
-    // Animated cash delta indicator
     if (lastCash !== null && view.cash !== lastCash) {
       const diff = view.cash - lastCash;
       cashPill.setAttribute("data-flash", diff < 0 ? "spend" : "gain");
@@ -711,34 +999,64 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       view.trust,
       view.permission,
       suspRounded,
-      band,
+      suspBand,
+      householdVal,
+      householdBand,
       view.prompt,
       view.phase,
       view.items,
-      view.actors.map((a) => [a.id, Math.ceil(a.suspicion), a.state]),
+      v2 ? [view.run.area, view.run.hidden, view.run.tasks] : null,
+      view.actors.map((a) => [a.id, Math.ceil(a.suspicion), a.state, a.area ?? null]),
     ]);
     if (stamp === lastHudStamp && !hudLayer.hidden) return;
     lastHudStamp = stamp;
 
     hudLayer.hidden = false;
-    hudLayer.setAttribute("data-band", band);
-    hudLayer.inert = currentPaused || view.phase === "choice";
+    hudLayer.setAttribute("data-band", suspBand);
     hudLayer.setAttribute("data-choice-open", String(view.phase === "choice"));
 
+    // Top Left: Area + Task + Optional Checklist
+    areaChip.textContent = v2 ? AREA_LABELS[view.run.area].toUpperCase() : "APARTMENT";
     objectiveText.textContent = view.objective || "Reach the apartment gate before 5:45 PM";
+
+    taskList.replaceChildren();
+    if (v2 && view.run.tasks.length > 0) {
+      taskList.hidden = false;
+      for (const task of view.run.tasks) {
+        const li = el(
+          "li",
+          "pd-task-item",
+          `${task.done ? "✓" : "○"} ${task.label}${task.optional ? " (optional)" : ""}`,
+        );
+        li.setAttribute("data-done", String(task.done));
+        taskList.append(li);
+      }
+    } else {
+      taskList.hidden = true;
+    }
+
+    // Top Center: Clock
     deadlineBox.setAttribute("data-urgency", clock.urgency);
     deadlineFictional.textContent = clock.fictionalClock;
     deadlineReal.textContent = clock.countdown;
 
-    cashValue.textContent = `₹${view.cash}`;
+    // Top Right: Household Alert (separate from individual suspicion) + Cash + Permission
+    const hMeta = HOUSEHOLD_ALERT_BANDS[householdBand];
+    householdPill.setAttribute("data-alert", householdBand);
+    householdText.textContent = `${hMeta.label} ${householdVal}%`;
 
+    cashValue.textContent = `₹${view.cash}`;
     permPill.setAttribute("data-granted", String(view.permission));
     permIcon.src = view.permission
       ? "/ui/icons/status-permission-granted.svg"
       : "/ui/icons/status-permission-locked.svg";
     permText.textContent = view.permission ? "PERMISSION" : "NO PERM";
 
-    const bMeta = SUSPICION_BANDS[band];
+    // Hiding state indicator
+    hidingBanner.hidden = !(v2 && view.run.hidden && view.phase === "playing");
+
+    // Lower Left: Individual Suspicion (never exposes unseen NPC coordinates!) + Trust
+    const bMeta = SUSPICION_BANDS[suspBand];
     suspIcon.src = bMeta.icon;
     suspBandText.textContent = bMeta.label;
     suspValText.textContent = `${suspRounded}%`;
@@ -747,12 +1065,12 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     observerStrip.replaceChildren();
     for (const actor of view.actors) {
       if (actor.id === "sibling") continue;
+      // Never expose unseen off-floor NPCs when on a different floor unless raising suspicion
+      if (v2 && actor.area && actor.area !== view.run.area && actor.suspicion <= 0) {
+        continue;
+      }
       const pct = Math.ceil(Math.max(0, Math.min(100, actor.suspicion)));
-      const tag = el(
-        "span",
-        "pd-observer-tag",
-        `${actor.id.toUpperCase()} ${pct}%`,
-      );
+      const tag = el("span", "pd-observer-tag", `${actor.id.toUpperCase()} ${pct}%`);
       if (pct > 25 || actor.state === "investigate" || actor.state === "question") {
         tag.setAttribute("data-hot", "true");
       }
@@ -762,7 +1080,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     trustValText.textContent = `${Math.round(view.trust)}`;
     trustFill.style.transform = `scaleX(${Math.max(0, Math.min(1, view.trust / 100))})`;
 
-    // Prompt (lower centre) — hidden while dialogue choices are open
+    // Near Bottom: Contextual E prompt (never covered by notifications)
     if (view.phase === "playing" && view.prompt) {
       const parsed = parsePromptParts(view.prompt);
       promptBox.hidden = false;
@@ -775,7 +1093,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       promptBox.hidden = true;
     }
 
-    // Inventory (lower right) with crisp original SVG icons
+    // Lower Right: Compact Inventory with readable labels (collapsed on narrow 390px)
     inventoryBox.replaceChildren();
     if (view.items.length === 0) {
       inventoryBox.append(el("span", "pd-inv-name", "EMPTY"));
@@ -794,68 +1112,80 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     }
   }
 
-  function renderDialogue(view: View): void {
+  function renderDialogue(view: V2View): void {
     if (view.phase !== "choice" || currentPaused) {
       dialogueLayer.hidden = true;
       lastDialogStamp = "";
       return;
     }
 
-    const stamp = JSON.stringify([view.runId, view.prompt, view.choices]);
+    const answerSec =
+      isV2View(view) && typeof view.run.answerSeconds === "number"
+        ? Math.max(0, Math.ceil(view.run.answerSeconds))
+        : null;
+
+    const stamp = JSON.stringify([view.runId, view.prompt, view.choices, answerSec]);
     if (stamp === lastDialogStamp && !dialogueLayer.hidden) return;
     lastDialogStamp = stamp;
 
-    const actorId = detectSpeaker(view);
-    const profile = actorId ? ACTOR_PROFILES[actorId] : null;
+    const actorId = detectSpeakerId(view);
+    const profile = resolveActorProfile(actorId);
 
     dialogueLayer.hidden = false;
     dialogueLayer.replaceChildren();
 
-    const card = el("div", `pd-dialogue-card ${profile?.accentClass ?? ""}`);
+    const card = el("div", `pd-dialogue-card ${profile.accentClass}`);
     card.setAttribute("role", "dialog");
-    card.setAttribute("aria-label", profile ? `${profile.name} dialogue` : "Dialogue choices");
+    card.setAttribute("aria-label", `${profile.name} dialogue`);
 
-    if (profile) {
-      const frame = el("div", "pd-portrait-frame");
-      const pImg = img(profile.portraitJpg, profile.name);
-      pImg.addEventListener("error", () => {
-        if (pImg.src !== profile.portraitSvg) pImg.src = profile.portraitSvg;
-      });
-      frame.append(pImg);
-      card.append(frame);
-    }
+    const frame = el("div", "pd-portrait-frame");
+    const pImg = img(profile.portraitJpg, profile.name);
+    pImg.addEventListener("error", () => {
+      if (pImg.src !== profile.portraitSvg) pImg.src = profile.portraitSvg;
+    });
+    frame.append(pImg);
+    card.append(frame);
 
     const main = el("div", "pd-dialogue-main");
     const hdr = el("div", "pd-speaker-row");
-    hdr.append(
-      el("span", "pd-speaker-name", profile?.name ?? "CONVERSATION"),
-      el("span", "pd-speaker-codename", profile?.codename ?? "CHOICE"),
-    );
+    hdr.append(el("span", "pd-speaker-name", profile.name));
+    if (answerSec !== null) {
+      hdr.append(el("span", "pd-answer-timer", `${answerSec}s TO ANSWER`));
+    } else {
+      hdr.append(el("span", "pd-speaker-codename", profile.codename));
+    }
     main.append(hdr);
 
     if (actorId === "sibling") {
       const contract = el("div", "pd-contract-banner");
-      contract.append(el("span", "", "COVERT CONTRACT"), el("span", "", "DEMAND ₹50 • COUNTER ₹30"));
+      contract.append(
+        el("span", "", "COVERT CONTRACT"),
+        el("span", "", "DEMAND ₹50 • COUNTER ₹30"),
+      );
       main.append(contract);
     }
 
     main.append(el("p", "pd-dialogue-line", view.prompt));
 
     const list = el("div", "pd-choices-list");
-    view.choices.slice(0, 3).forEach((choice, idx) => {
-      const btn = el("button", "pd-choice-btn");
-      btn.type = "button";
-      btn.append(
-        el("span", "pd-choice-key", String(idx + 1)),
-        el("span", "pd-choice-label", choice.label),
-      );
-      btn.addEventListener("click", () => {
-        audio.unlock();
-        audio.playUI("choice");
-        send({ type: "choice", id: choice.id });
+    if (view.choices.length === 0) {
+      list.append(el("div", "pd-micro-label", "WAITING FOR RESPONSE…"));
+    } else {
+      view.choices.slice(0, 3).forEach((choice, idx) => {
+        const btn = el("button", "pd-choice-btn");
+        btn.type = "button";
+        btn.append(
+          el("span", "pd-choice-key", String(idx + 1)),
+          el("span", "pd-choice-label", choice.label),
+        );
+        btn.addEventListener("click", () => {
+          audio.unlock();
+          audio.playUI("choice");
+          send({ type: "choice", id: choice.id });
+        });
+        list.append(btn);
       });
-      list.append(btn);
-    });
+    }
     main.append(list);
     card.append(main);
     dialogueLayer.append(card);
@@ -866,21 +1196,19 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     const activeModal: MenuModal | "pause" = showPause ? "pause" : menuModal;
 
     if (activeModal === "none") {
-      if (document.activeElement instanceof HTMLElement && modalLayer.contains(document.activeElement)) document.activeElement.blur();
       modalLayer.hidden = true;
-      titleLayer.inert = false;
-      hudLayer.inert = currentView?.phase === "choice";
+      titleLayer.inert = hudLayer.inert = campaignLayer.inert = false;
       lastModalStamp = "";
       return;
     }
 
     const prefs = audio.getPreferences();
-    const stamp = JSON.stringify([activeModal, prefs.muted, reducedMotion]);
+    const stamp = JSON.stringify([activeModal, prefs, reducedMotion]);
     if (stamp === lastModalStamp && !modalLayer.hidden) return;
     lastModalStamp = stamp;
 
     modalLayer.hidden = false;
-    titleLayer.inert = hudLayer.inert = true;
+    titleLayer.inert = hudLayer.inert = campaignLayer.inert = true;
     modalLayer.replaceChildren();
 
     const panel = el("div", "pd-modal-panel");
@@ -915,11 +1243,11 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       for (const [k, d] of [
         ["WASD / Arrows", "Move along tile edges • W ↗ A ↖ S ↙ D ↘"],
         ["Shift", "Run (louder footsteps)"],
-        ["C", "Crouch (quiet + hide behind sofa)"],
-        ["E", "Interact with nearby item / family"],
-        ["1 / 2 / 3", "Select dialogue response"],
+        ["C", "Crouch (quiet + hide behind cover)"],
+        ["E", "Interact / use stairs / enter cover"],
+        ["1 / 2 / 3", "Select numbered dialogue answer"],
         ["Esc", "Pause / Resume"],
-        ["R", "Retry from results"],
+        ["R", "Retry immediately from results"],
       ]) {
         grid.append(el("span", "pd-kbd", k), el("span", "", d));
       }
@@ -927,11 +1255,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     }
 
     if (activeModal === "settings" || activeModal === "pause") {
-      const addSlider = (
-        label: string,
-        val: number,
-        onChange: (v: number) => void,
-      ) => {
+      const addSlider = (label: string, val: number, onChange: (v: number) => void) => {
         const row = el("div", "pd-setting-row");
         const id = `pd-slider-${label.toLowerCase().replace(/\s+/g, "-")}`;
         const lbl = el("label", "", label);
@@ -950,9 +1274,18 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
         panel.append(row);
       };
 
-      addSlider("Master Volume", prefs.masterVolume, (v) => audio.setMasterVolume(v));
-      addSlider("Music Layer", prefs.musicVolume, (v) => audio.setMusicVolume(v));
-      addSlider("SFX & Tumbler", prefs.sfxVolume, (v) => audio.setSfxVolume(v));
+      addSlider("Master Volume", prefs.masterVolume, (v) => {
+        audio.setMasterVolume(v);
+        store.updatePrefs({ masterVolume: v });
+      });
+      addSlider("Music Layer", prefs.musicVolume, (v) => {
+        audio.setMusicVolume(v);
+        store.updatePrefs({ musicVolume: v });
+      });
+      addSlider("SFX & Alerts", prefs.sfxVolume, (v) => {
+        audio.setSfxVolume(v);
+        store.updatePrefs({ sfxVolume: v });
+      });
 
       const motionRow = el("div", "pd-setting-row");
       motionRow.append(el("label", "", "Reduced Motion"));
@@ -965,7 +1298,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       mBtn.setAttribute("aria-pressed", String(reducedMotion));
       mBtn.addEventListener("click", () => {
         reducedMotion = !reducedMotion;
-        saveReducedMotion(reducedMotion);
+        store.updatePrefs({ reducedMotion });
         shell.setAttribute("data-reduced-motion", String(reducedMotion));
         lastModalStamp = "";
         renderModal();
@@ -987,7 +1320,9 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       muteBtn.type = "button";
       muteBtn.addEventListener("click", () => {
         audio.unlock();
-        syncMuteIcons(audio.toggleMute());
+        const muted = audio.toggleMute();
+        store.updatePrefs({ muted });
+        syncMuteIcons(muted);
         send({ type: "mute" });
         lastModalStamp = "";
         renderModal();
@@ -1000,7 +1335,15 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
         send({ type: "retry" });
       });
 
-      actions.append(resumeBtn, muteBtn, retryBtn);
+      const chaptersBtn = el("button", "pd-btn", "CHAPTERS");
+      chaptersBtn.type = "button";
+      chaptersBtn.addEventListener("click", () => {
+        audio.playUI("back");
+        menuScreen = "campaign";
+        sendV2({ type: "menu" });
+      });
+
+      actions.append(resumeBtn, muteBtn, retryBtn, chaptersBtn);
       panel.append(actions);
     }
 
@@ -1008,17 +1351,34 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     closeBtn.focus({ preventScroll: true });
   }
 
-  function renderResult(view: View): void {
+  function renderResult(view: V2View): void {
     if (view.phase !== "result") {
       resultLayer.hidden = true;
       lastResultStamp = "";
       return;
     }
 
-    const treatment = resolveEndingTreatment(view.ending, view.left);
+    const v2Outcome = isV2View(view) ? view.run.outcome : undefined;
+    const treatment = v2Outcome
+      ? v2Outcome.won
+        ? resolveEndingTreatment(view.ending ?? "The Great Escape", view.left)
+        : resolveEndingTreatment(
+            view.left <= 0 ? "Too Late" : (view.ending ?? "The Prisoner"),
+            view.left,
+          )
+      : resolveEndingTreatment(view.ending, view.left);
+
+    const elapsedSec = v2Outcome
+      ? v2Outcome.elapsed
+      : Math.max(0, totalDuration - Math.max(0, view.left));
+
+    // Persist win strictly ONCE per runId; never erase progress on loss
+    if (treatment.kind === "victory") {
+      store.recordWin(view.runId, activeRunChapter, activeRunDifficulty, elapsedSec);
+    }
+
     const clock = formatDeadlineClocks(view.left, totalDuration);
 
-    // Schedule second-beat Arjun cancellation gag strictly for victories
     if (treatment.kind === "victory" && !cancelGagVisible && !cancelGagTimer) {
       cancelGagTimer = setTimeout(() => {
         cancelGagVisible = true;
@@ -1038,25 +1398,43 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       Math.ceil(view.peak),
       view.cash,
       view.tip,
+      v2Outcome ?? null,
       cancelGagVisible,
     ]);
     if (stamp === lastResultStamp && !resultLayer.hidden) return;
     lastResultStamp = stamp;
 
     resultLayer.hidden = false;
-    const focusedAction = resultLayer.contains(document.activeElement) ? document.activeElement?.textContent : null;
+    const focusedAction = resultLayer.contains(document.activeElement)
+      ? document.activeElement?.textContent
+      : null;
     resultLayer.replaceChildren();
 
     const dossier = el("div", `pd-result-dossier ${treatment.themeClass}`);
     dossier.setAttribute("role", "dialog");
     dossier.setAttribute("aria-label", treatment.badgeTitle);
 
+    const statusBadge =
+      treatment.kind === "victory"
+        ? "WIN"
+        : treatment.kind === "timeout"
+          ? "LATE"
+          : "CAUGHT";
+
     const hdr = el("div", "pd-result-header");
     const hdrText = el("div");
     hdrText.append(
-      el("div", "pd-result-kicker", treatment.headline),
+      el("div", "pd-result-kicker", `${statusBadge} • ${treatment.headline}`),
       el("h2", "pd-result-ending", treatment.badgeTitle),
-      el("p", "pd-result-sub", treatment.subtitle),
+      el(
+        "p",
+        "pd-result-sub",
+        v2Outcome?.cause
+          ? v2Outcome.observer
+            ? `${v2Outcome.observer}: ${v2Outcome.cause}`
+            : v2Outcome.cause
+          : treatment.subtitle,
+      ),
     );
     hdr.append(hdrText);
     if (treatment.kind === "victory") {
@@ -1072,22 +1450,34 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       cell.append(el("div", "pd-stat-label", label), el("div", "pd-stat-value", val));
       stats.append(cell);
     };
+    addStat("ELAPSED", formatSecondsMMSS(elapsedSec));
     addStat("TIME LEFT", clock.countdown);
-    addStat("PEAK SUSPICION", `${Math.ceil(view.peak)}%`);
-    addStat("CASH LEFT", `₹${view.cash}`);
+    addStat("PEAK ALERT", `${Math.ceil(view.peak)}%`);
     dossier.append(stats);
 
+    // Optional v2 outcome details (only show distance when simulation computes it!)
+    if (v2Outcome) {
+      const meta = el("div", "pd-outcome-meta");
+      if (v2Outcome.route) meta.append(el("div", "pd-outcome-chip", `ROUTE: ${v2Outcome.route}`));
+      meta.append(el("div", "pd-outcome-chip", `LIES: ${v2Outcome.lies}`));
+      meta.append(el("div", "pd-outcome-chip", `SPENT: ₹${v2Outcome.bribes}`));
+      if (typeof v2Outcome.distance === "number" && Number.isFinite(v2Outcome.distance)) {
+        meta.append(el("div", "pd-outcome-chip", `DISTANCE: ${Math.round(v2Outcome.distance)}m`));
+      }
+      dossier.append(meta);
+    }
+
     const rawTip = view.tip?.trim() ?? "";
-    const isCancelSpoiler =
-      treatment.kind === "victory" && /cancel(led)?/i.test(rawTip);
-    const debriefText = isCancelSpoiler || !rawTip
-      ? treatment.kind === "victory"
-        ? "Cleared the apartment gate before 5:45 PM."
-        : "Try washing the lunchbox at the kitchen sink or taking the quiet route."
-      : rawTip;
+    const isCancelSpoiler = treatment.kind === "victory" && /cancel(led)?/i.test(rawTip);
+    const debriefText =
+      isCancelSpoiler || !rawTip
+        ? treatment.kind === "victory"
+          ? "Cleared the apartment gate before 5:45 PM."
+          : "Try washing the lunchbox at the sink or taking the quieter route."
+        : rawTip;
     const tipBox = el("div", "pd-result-tip");
     tipBox.append(
-      el("span", "pd-result-tip-label", "DEBRIEF"),
+      el("span", "pd-result-tip-label", treatment.kind === "victory" ? "DEBRIEF" : "COUNTERMEASURE"),
       el("span", "", debriefText),
     );
     dossier.append(tipBox);
@@ -1103,6 +1493,7 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       dossier.append(gag);
     }
 
+    // Retry FIRST, then New Run, then Chapters
     const actions = el("div", "pd-result-actions");
     const retryBtn = el("button", "pd-btn pd-btn--primary", "RETRY  R");
     retryBtn.type = "button";
@@ -1118,26 +1509,33 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       send({ type: "new" });
     });
 
-    actions.append(retryBtn, newBtn);
+    const chaptersBtn = el("button", "pd-btn", "CHAPTERS");
+    chaptersBtn.type = "button";
+    chaptersBtn.addEventListener("click", () => {
+      audio.playUI("back");
+      menuScreen = "campaign";
+      sendV2({ type: "menu" });
+    });
+
+    actions.append(retryBtn, newBtn, chaptersBtn);
     dossier.append(actions);
     resultLayer.append(dossier);
-    if (focusedAction) (focusedAction === newBtn.textContent ? newBtn : retryBtn).focus();
+
+    if (focusedAction) {
+      const target =
+        focusedAction === newBtn.textContent
+          ? newBtn
+          : focusedAction === chaptersBtn.textContent
+            ? chaptersBtn
+            : retryBtn;
+      target.focus();
+    }
   }
 
-  // P3 Keyboard Ownership: ONLY dialogue choices 1–3, plus title-menu navigation when view === null
+  // P3 Keyboard Ownership: dialogue choices 1–3 + menu screens when view === null
   const onKeyDown = (e: KeyboardEvent) => {
     if (disposed || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
 
-    // Opening story sequence Enter/Space skip
-    if (openingActive && (e.key === "Enter" || e.key === " ")) {
-      e.preventDefault();
-      commitStartFromOpening();
-      return;
-    }
-
-    if (openingActive) return;
-
-    // Main menu navigation (only when view === null)
     if (!currentView) {
       if (menuModal !== "none") {
         if (e.key === "Escape") {
@@ -1148,10 +1546,45 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
         }
         return;
       }
-      if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement && titleLayer.contains(e.target))) {
+
+      if (menuScreen === "opening") {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          commitStartFromOpening();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          audio.playUI("back");
+          openCampaignSelect();
+        }
+        return;
+      }
+
+      if (menuScreen === "campaign") {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          audio.playUI("back");
+          menuScreen = "title";
+          campaignLayer.hidden = true;
+          lastTitleStamp = "";
+          renderTitleScreen();
+        } else if (
+          e.key === "Enter" &&
+          !(e.target instanceof HTMLButtonElement && campaignLayer.contains(e.target))
+        ) {
+          e.preventDefault();
+          openArjunIntro();
+        }
+        return;
+      }
+
+      // Title menu keyboard navigation
+      if (
+        e.key === "Enter" &&
+        !(e.target instanceof HTMLButtonElement && titleLayer.contains(e.target))
+      ) {
         e.preventDefault();
         if (menuSelectionIndex === 0) {
-          startRunFlow();
+          openCampaignSelect();
         } else if (menuSelectionIndex === 1) {
           audio.unlock();
           audio.playUI("confirm");
@@ -1197,12 +1630,13 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
   function render(view: View | null, paused: boolean): void {
     if (disposed) return;
 
+    const v2View = view as V2View | null;
     const prevRunId = currentRunId;
-    currentView = view;
+    currentView = v2View;
     currentPaused = paused;
     audio.setPaused(paused);
 
-    if (!view) {
+    if (!v2View) {
       if (prevRunId) {
         clearRunTransients();
         currentRunId = "";
@@ -1211,7 +1645,16 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       dialogueLayer.hidden = true;
       resultLayer.hidden = true;
       audio.updateGameIntensity(true, 0, "relaxed", false);
-      if (!openingActive) {
+      if (menuScreen === "campaign") {
+        titleLayer.hidden = true;
+        openingLayer.hidden = true;
+        renderCampaignScreen();
+      } else if (menuScreen === "opening") {
+        titleLayer.hidden = true;
+        campaignLayer.hidden = true;
+        renderOpeningOverlay();
+      } else {
+        campaignLayer.hidden = true;
         openingLayer.hidden = true;
         renderTitleScreen();
       }
@@ -1219,38 +1662,53 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       return;
     }
 
-    // New run / retry detection -> full state & audio reset!
-    if (view.runId !== currentRunId) {
+    // New run / retry detection -> full state, focus, queue & audio cleanup!
+    if (v2View.runId !== currentRunId) {
       clearRunTransients();
-      currentRunId = view.runId;
-      totalDuration = view.left > 0 ? view.left : DIFFICULTY_DURATION_SECONDS.medium;
+      currentRunId = v2View.runId;
+      totalDuration =
+        v2View.left > 0
+          ? v2View.left
+          : DIFFICULTY_BY_ID[activeRunDifficulty].weekendSeconds;
       lastHudStamp = "";
       lastDialogStamp = "";
       lastResultStamp = "";
       menuModal = "none";
-      openingActive = false;
+      menuScreen = "title";
       openingLayer.hidden = true;
+      campaignLayer.hidden = true;
     }
 
     titleLayer.hidden = true;
+    campaignLayer.hidden = true;
+    openingLayer.hidden = true;
 
-    const band = resolveSuspicionBand(view.suspicion, lastBand);
-    lastBand = band;
+    const suspBand = resolveSuspicionBand(v2View.suspicion, lastSuspBand);
+    lastSuspBand = suspBand;
 
-    processAlerts(view);
-    audio.updateGameIntensity(false, view.suspicion, band, view.phase === "result");
+    const householdVal = isV2View(v2View) ? v2View.run.household : v2View.suspicion;
+    const householdBand = resolveHouseholdAlertBand(householdVal, lastHouseholdBand);
+    lastHouseholdBand = householdBand;
 
-    if (view.phase === "result") {
+    processAlerts(v2View);
+    audio.updateGameIntensity(
+      false,
+      Math.max(v2View.suspicion, householdVal),
+      suspBand,
+      v2View.phase === "result",
+    );
+
+    if (v2View.phase === "result") {
       hudLayer.hidden = true;
       dialogueLayer.hidden = true;
       renderModal();
-      renderResult(view);
+      renderResult(v2View);
       return;
     }
 
     resultLayer.hidden = true;
-    renderHud(view, band);
-    renderDialogue(view);
+    renderHud(v2View, suspBand, householdBand);
+    renderDialogue(v2View);
     renderModal();
   }
 

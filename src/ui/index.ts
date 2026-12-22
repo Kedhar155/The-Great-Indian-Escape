@@ -1066,12 +1066,18 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
     addStat("CASH LEFT", `₹${view.cash}`);
     dossier.append(stats);
 
+    const rawTip = view.tip?.trim() ?? "";
+    const isCancelSpoiler =
+      treatment.kind === "victory" && /cancel(led)?/i.test(rawTip);
+    const debriefText = isCancelSpoiler || !rawTip
+      ? treatment.kind === "victory"
+        ? "Cleared the apartment gate before 5:45 PM."
+        : "Try washing the lunchbox at the kitchen sink or taking the quiet route."
+      : rawTip;
     const tipBox = el("div", "pd-result-tip");
     tipBox.append(
       el("span", "pd-result-tip-label", "DEBRIEF"),
-      el("span", "", view.tip || (treatment.kind === "victory"
-        ? "Clean getaway from the apartment gate."
-        : "Try washing the lunchbox at the kitchen sink or taking the quiet route.")),
+      el("span", "", debriefText),
     );
     dossier.append(tipBox);
 
@@ -1132,7 +1138,21 @@ export function mountUI(root: HTMLElement, send: (cmd: Command) => void): Mounte
       }
       if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
         e.preventDefault();
-        startRunFlow();
+        if (menuSelectionIndex === 0) {
+          startRunFlow();
+        } else if (menuSelectionIndex === 1) {
+          audio.unlock();
+          audio.playUI("confirm");
+          menuModal = "controls";
+          lastModalStamp = "";
+          renderModal();
+        } else if (menuSelectionIndex === 2) {
+          audio.unlock();
+          audio.playUI("confirm");
+          menuModal = "settings";
+          lastModalStamp = "";
+          renderModal();
+        }
       } else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") {
         menuSelectionIndex = (menuSelectionIndex + 1) % 3;
         audio.playUI("nav");

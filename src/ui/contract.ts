@@ -2,98 +2,39 @@
  * PERMISSION DENIED — THE GREAT INDIAN ESCAPE
  * Shared P1 ↔ P3 Integration Contract & Authoritative Domain Metadata
  *
- * Structurally matches Permission_Denied_Master.md shared contract while
- * accepting readonly View snapshots from P1/P2 without mutation.
+ * Re-exports authoritative shared types from src/shared/types.ts to prevent drift.
  */
 
-export type Point = { readonly x: number; readonly y: number };
-export type Level = 'home' | 'weekend' | 'invasion';
-export type Difficulty = 'easy' | 'medium' | 'hard';
+import type {
+  Action,
+  Actor,
+  Command,
+  Config,
+  Difficulty,
+  Frame,
+  Grid,
+  Level,
+  Point,
+  Target,
+  View,
+} from "../shared/types";
 
-export type Config = {
-  runId: string;
-  seed: number;
-  level: Level;
-  difficulty: Difficulty;
-  demo: boolean;
+export type {
+  Action,
+  Actor,
+  Command,
+  Config,
+  Difficulty,
+  Frame,
+  Grid,
+  Level,
+  Point,
+  Target,
+  View,
 };
 
-export type Target =
-  | 'slippers'
-  | 'lunchbox'
-  | 'sink'
-  | 'mixer'
-  | 'tumbler'
-  | 'gate'
-  | 'amma'
-  | 'appa'
-  | 'sibling'
-  | 'chithi';
-
-export type Action =
-  | { type: 'interact'; target: Target }
-  | { type: 'choice'; id: string };
-
-export type Frame = {
-  dt: number;
-  player: Point;
-  gait: 'idle' | 'walk' | 'run' | 'crouch';
-  actions: Action[];
-};
-
-export type Grid = {
-  spawn: Point;
-  objects: Partial<Record<Target, Point>>;
-  stepOK: (from: Point, to: Point) => boolean;
-  blocked: (a: Point, b: Point, kind: 'sight' | 'sound') => boolean;
-  roomAt: (p: Point) => string;
-};
-
-export type Actor = {
-  readonly id: string;
-  readonly pos: Point;
-  readonly facingDeg: number;
-  readonly state: string;
-  readonly suspicion: number;
-};
-
-export type ChoiceOption = {
-  readonly id: string;
-  readonly label: string;
-};
-
-export type ViewAlert = {
-  readonly id: number;
-  readonly text: string;
-  readonly cue: string;
-  readonly pos?: Point;
-  readonly radius?: number;
-};
-
-export type View = {
-  readonly runId: string;
-  readonly phase: 'playing' | 'choice' | 'result';
-  readonly left: number;
-  readonly cash: number;
-  readonly trust: number;
-  readonly suspicion: number;
-  readonly peak: number;
-  readonly permission: boolean;
-  readonly items: readonly string[];
-  readonly actors: readonly Actor[];
-  readonly objective: string;
-  readonly prompt: string;
-  readonly choices: readonly ChoiceOption[];
-  readonly alerts: readonly ViewAlert[];
-  readonly ending: string | null;
-  readonly tip: string;
-};
-
-export type Command =
-  | { type: 'start'; config: Config }
-  | { type: 'choice'; id: string }
-  | { type: 'pause' | 'resume' | 'retry' | 'new' | 'mute' };
-
+export type ChoiceOption = View["choices"][number];
+export type ViewAlert = View["alerts"][number];
 export type SendCommand = (command: Command) => void;
 
 export type MountedUI = {

@@ -3,33 +3,36 @@
 ## Scope & Base
 - Repository: `https://github.com/Kedhar155/The-Great-Indian-Escape`
 - Base branch: `P1` (`cc38e6c`)
-- Working branch: `feat/interface`
-- Style pivot approved by user: **DS Gen 5 (Pokémon Black & White) 2.5D top-down pixel-art** across `src/world/` (`art.ts`, `Apartment.ts`, `main.ts`, `index.html`) AND `src/ui/` (`contract.ts`, `audio.ts`, `styles.ts`, `index.ts`).
+- Working branch: `feat/interface` (PR #1 targeting `P1`, never `main`)
+- User-approved scope extension: Overhauled world presentation (`src/world/art.ts`, `src/world/Apartment.ts`, `src/main.ts`, `index.html`, `public/world/{sprites,props}/`) to **DS Gen 5 (Pokémon Black & White) 2.5D top-down pixel art** alongside full P3 interface/audio (`src/ui/`, `public/ui/`, `public/audio/`, `tests/ui/`, `docs/demo/`). `src/world/grid.ts`, `src/shared/*`, `src/sim/*`, `src/world/dev/*`, and `package*.json` are untouched.
 
 ## Implemented
-- **World Visual Overhaul (Gen 5 2.5D Top-Down)**:
-  - Orthographic tilted top-down projection (`TILE = 24`) preserving exact `24×16` logical grid, collisions, sight/sound rays, and door openings in `src/world/grid.ts` untouched.
-  - Warm wooden plank floors (Bedroom/Guest/Hall), cream-sage kitchen checkerboard, terracotta oxide entry tiles, white *kolam*, DS-style green/plum woven bordered rugs, vertical striped north walls with barred dusk windows, crisp dark exterior void (`#0b0a0e`).
-  - Original chibi character sprites (`student`, `amma`, `appa`, `sibling`, `chithi`) with crisp `#1b1418` outlines, cel shading, contact shadows, 4-direction framing, walk/crouch/blink frames.
-- **P3 Interface (`src/ui/index.ts`)**:
-  - Preserves exact `mountUI(root, send) → { render, dispose }` contract.
-  - Title screen over live world, Arjun 5:30 PM opening phone chat (`12% battery`), compact tactical HUD with deadline (`5:30–5:45 PM` + MM:SS), suspicion bar with hysteresis bands + shape/text icons, trust bar, animated cash delta flashes, inventory SVG icons (`EQP` badge on slippers), dialogue choices (`1–3` keys owned by P3), Sibling/Amma/Appa/Chithi portrait cards.
-  - Signature cinematic banners (`CONTRACT TERMINATED` void stamp, `ACOUSTIC INCIDENT DETECTED`, `PERMISSION GRANTED`).
-  - Pause, Controls, Settings (master/music/SFX volume + reduced motion persisted locally), and 5 differentiated ending treatments + second-beat victory cancellation phone gag.
-- **Audio Engine (`src/ui/audio.ts` + `public/audio/*.wav`)**:
-  - 17 deterministic procedurally synthesized WAV files (zero copyrighted/external assets): UI foley, modal steel tumbler clatter, betrayal sting, Mohanam permission/victory motifs, household evening ambience loop.
-  - Adaptive Web Audio layers driven by suspicion band, comedic silence ducking, `(runId, alertId)` deduplication, autoplay-safe unlock, focus-loss suspend.
-- **Assets (`public/ui/`)**:
-  - Full/compact/mono/high-contrast SVG logos, favicon, void/granted stamps, 19 consistent SVG HUD/inventory/status icons, 4 painterly character bust portraits + 4 SVG fallback portraits, title background artwork.
+- **P3 Interface (`src/ui/index.ts`, `contract.ts`, `styles.ts`)**:
+  - Exact `mountUI(root, send) → { render(view, paused), dispose() }` contract; re-exports authoritative types from `src/shared/types.ts`.
+  - Title screen over live 2.5D apartment (keyboard `ArrowUp`/`ArrowDown` + `Enter` working across `Play`, `Controls`, `Settings`), Arjun 5:30 PM opening phone chat (`12% battery`), compact tactical HUD (`5:30–5:45 PM` + `MM:SS`, suspicion hysteresis bands + non-color-only icons, trust bar, animated cash delta, original SVG inventory with `EQP` badge on slippers).
+  - Character portrait dialogue (`1–3` keys owned by P3), signature banners (`CONTRACT TERMINATED` void stamp, `ACOUSTIC INCIDENT DETECTED`, `PERMISSION GRANTED`), pause/controls/settings modals (persisted volume sliders + reduced motion), 5 differentiated endings + non-spoiled Beat-2 Arjun cancellation gag + `Retry` / `New Run`.
+- **Audio Engine (`src/ui/audio.ts`, `public/audio/`)**:
+  - 17 deterministic procedurally synthesized WAV files + adaptive Web Audio suspicion layers + comedic silence ducking + strict `(runId, alertId)` deduplication + autoplay-safe unlock + focus-loss suspend.
+- **DS Gen 5 World Overhaul (`src/world/art.ts`, `Apartment.ts`, `public/world/`)**:
+  - 2.5D orthographic top-down projection (`TILE = 24`) preserving `grid.ts` 1:1.
+  - 5 × 4×4 chibi directional sprite sheets (`student`, `amma`, `appa`, `sibling`, `chithi`) + 16 pixel-art Tamil household furniture/prop PNGs.
 
-## Verification
+## Asset Origins & Licenses
+| Path | Type | Origin & License |
+|---|---|---|
+| `public/audio/*.wav` (17 files) | Audio SFX & ambience | 100% original deterministic mathematical synthesis generated for this project. Project-owned / MIT-compatible. Zero third-party or copyrighted samples. |
+| `public/ui/logo-*.svg`, `favicon.svg`, `stamp-*.svg`, `icons/*.svg` (19), `portraits/*.svg` (4) | Vector UI, logos & icons | 100% original authored SVGs created for this project (`logo-compact`, `logo-mono`, `logo-high-contrast` included as Section 4 brand deliverables). Project-owned / MIT-compatible. |
+| `public/ui/portraits/*.jpg` (4 files, 256×256) | Character portraits | Original AI-generated artwork (Nano Banana) specifically prompted for Tamil household characters with zero third-party IP. |
+| `public/world/sprites/*.png` (5 files, 4×4 sheets) & `public/world/props/*.png` (16 files) | Chibi sprites & furniture | Original AI-generated pixel-art sheets (Nano Banana) chroma-keyed and sliced locally; zero copied Nintendo/Pokémon assets. |
+
+## Verification (Fresh Evidence)
 - `npm run typecheck` → exit 0
-- `npm test` → 3 test files, 10/10 passed (`grid.test.ts`, `fixture.test.ts`, `tests/ui/ui.test.ts`)
-- `npm run build` → exit 0 (`dist/assets/index-DTKKvppQ.js` ~1.31 MB / 365 kB gzip; Phaser chunk warning expected)
-- Playwright capture (`tests/ui/capture.mjs`) → `Errors: 0 []` at `1280×720` and `1920×1080`
-- Visual QA fixes applied & re-verified: Sibling speaker detection order (`₹50, or I tell Amma.`), bottom HUD hidden during choice dialog, room labels repositioned clear of top HUD/toasts, north-wall portrait & kolam placement cleared.
+- `npm test` → 3 test files, 12/12 passed (`grid.test.ts`, `fixture.test.ts`, `tests/ui/ui.test.ts` including `GameAudioManager` dedup & volume tests)
+- `npm run build` → exit 0 (Vite production bundle; expected Phaser chunk size warning)
+- `node tests/ui/capture.mjs` → PASS, `Errors: 0`: verified title menu keyboard nav, opening phone chat, Bedroom HUD, Sibling negotiation, Betrayal banner, Pause/Mute, Gate victory + Beat-2 Arjun gag (no premature spoiler), `R` retry reset, and zero horizontal overflow across `1280×720`, `1366×768`, `1920×1080`, `768×1024`, and `390×844`.
 
-## Remaining / Dependencies for P1 & P2
-- P2 `src/sim/index.ts` integration: currently uses P1 temporary mock `src/world/dev/sim.ts`. Real AI vision, suspicion rates, and director events plug in with zero changes to `mountUI`.
-- Optional P1 follow-up: solid NPC collider so player stops adjacent instead of standing on Sibling tile; clip vision cones cleanly if desired in 2.5D view.
-- Hosting & live demo recording (`docs/demo/DEMO_SCRIPT.md`, `docs/demo/RELEASE_CHECKLIST.md`) ready for team sign-off.
+## Integration Notes for P1 & P2
+- **P1 `tests/world/browser.mjs` deltas**: `browser.mjs` currently expects P1's temporary mock strings (`/Play/` case-sensitive vs uppercase `PLAY`, immediate bedroom on `Enter` vs Arjun opening overlay `Enter Bedroom` step, `Trust 40` inline text vs dedicated meter). Update `browser.mjs` when retiring `src/world/dev/` per `PROJECT_HANDOVER.md`.
+- **P1 review required**: PR #1 includes user-requested `src/world/` + `public/world/` + `index.html` + `src/main.ts` Gen 5 visual upgrades; coordinate before merging to `P1`.
+- **P2 integration**: Currently runs against P1 temporary mock `src/world/dev/sim.ts`. Real AI vision, suspicion dynamics, and director events plug in via `src/sim/index.ts` with zero changes to `mountUI`.
+- **Demo & Release**: See `docs/demo/DEMO_SCRIPT.md` and `docs/demo/RELEASE_CHECKLIST.md`.

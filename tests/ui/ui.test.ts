@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GameAudioManager } from "../../src/ui/audio";
 import {
   formatDeadlineClocks,
   resolveEndingTreatment,
@@ -46,5 +47,47 @@ describe("P3 contract helpers", () => {
     const unknown = resolveItemMeta("mystery_ladle");
     expect(unknown.icon).toBe("/ui/icons/item-unknown.svg");
     expect(unknown.equippable).toBe(false);
+  });
+});
+
+describe("GameAudioManager lifecycle and cue deduplication", () => {
+  it("deduplicates cues strictly by (runId, alertId) and resets cleanly across runs", () => {
+    const audio = new GameAudioManager();
+    try {
+      expect(audio.processAlertCue("run-1", 1, "clatter")).toBe(true);
+      expect(audio.processAlertCue("run-1", 1, "clatter")).toBe(false);
+      expect(audio.hasProcessedAlert("run-1", 1)).toBe(true);
+
+      // Same alertId on a new runId must fire once again
+      expect(audio.processAlertCue("run-2", 1, "betrayal")).toBe(true);
+      expect(audio.processAlertCue("run-2", 1, "betrayal")).toBe(false);
+
+      // Unknown cue degrades safely without throwing
+      expect(audio.processAlertCue("run-2", 2, "unknown_future_cue")).toBe(true);
+    } finally {
+      audio.dispose();
+    }
+  });
+
+  it("clamps volume preferences and toggles mute cleanly", () => {
+    const audio = new GameAudioManager();
+    try {
+      audio.setMasterVolume(1.8);
+      audio.setMusicVolume(-0.4);
+      audio.setSfxVolume(0.65);
+      expect(audio.getPreferences()).toMatchObject({
+        masterVolume: 1,
+        musicVolume: 0,
+        sfxVolume: 0.65,
+      });
+
+      const initialMute = audio.isMuted();
+      expect(audio.toggleMute()).toBe(!initialMute);
+      expect(audio.isMuted()).toBe(!initialMute);
+      audio.setMuted(false);
+      expect(audio.isMuted()).toBe(false);
+    } finally {
+      audio.dispose();
+    }
   });
 });

@@ -1,0 +1,23 @@
+{
+  "name": "permission-denied",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run typecheck && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "preview": "vite preview",
+    "test:browser": "node tests/world/browser.mjs"
+  },
+  "dependencies": {
+    "phaser": "^3.90.0"
+  },
+  "devDependencies": {
+    "vite": "^7.3.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.0",
+    "playwright": "^1.57.0",
+    "prettier": "^3.7.0"
+  }
+}

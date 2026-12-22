@@ -1,0 +1,96 @@
+import type { Config, View } from "./types";
+export const weekend: Config = {
+  runId: "fixture",
+  level: "weekend",
+  difficulty: "medium",
+  seed: 42,
+  demo: false,
+};
+export const items = [
+  "college_id",
+  "biscuits",
+  "lunchbox",
+  "slippers",
+  "washed",
+] as const;
+export const cues = [
+  "step",
+  "clatter",
+  "spotted",
+  "deal",
+  "betrayal",
+  "permission",
+  "win",
+  "loss",
+] as const;
+export const choices = ["hire", "decline", "promise", "cancel"] as const;
+export const actors = ["amma", "appa", "sibling", "chithi"] as const;
+export const balance = {
+  tick: 1 / 60,
+  think: 0.1,
+  reach: 1.5,
+  clatterDistance: 0.6,
+  seconds: { easy: 240, medium: 180, hard: 135 },
+  vision: { easy: 4, medium: 5, hard: 6 },
+  gain: { easy: 0.7, medium: 1, hard: 1.3 },
+  speed: { walk: 3, run: 5, crouch: 1.5 },
+  noise: { walk: 2, run: 4, crouch: 0.5, clatter: 8 },
+  attenuation: 0.5,
+  suspicion: {
+    movement: 8,
+    entry: 12,
+    gate: 20,
+    clatter: 25,
+    quiet: 4,
+    decay: 3,
+    wash: 15,
+  },
+  washTrust: 20,
+  permissionTrust: 60,
+  demand: 50,
+  price: 30,
+  buyout: 100,
+  diversion: 10,
+  mixer: 8,
+  battery: 12,
+} as const;
+export const sampleView: View = {
+  runId: weekend.runId,
+  phase: "playing",
+  left: 180,
+  cash: 70,
+  trust: 40,
+  suspicion: 0,
+  peak: 0,
+  permission: false,
+  items: ["college_id", "biscuits"],
+  actors: [
+    {
+      id: "amma",
+      pos: { x: 19, y: 4 },
+      facingDeg: 135,
+      state: "routine",
+      suspicion: 0,
+    },
+    {
+      id: "appa",
+      pos: { x: 10, y: 10 },
+      facingDeg: 0,
+      state: "routine",
+      suspicion: 0,
+    },
+    {
+      id: "sibling",
+      pos: { x: 11, y: 4 },
+      facingDeg: 90,
+      state: "idle",
+      suspicion: 0,
+    },
+  ],
+  objective: "Reach the gate by 5:45 PM",
+  prompt: "",
+  choices: [],
+  alerts: [],
+  ending: null,
+  tip: "",
+};

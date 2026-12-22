@@ -1,0 +1,122 @@
+.fixture {
+  font: 600 clamp(12px, 1.2vw, 17px)/1.45 system-ui;
+  color: #fff1ce;
+  display: grid;
+  place-items: center;
+}
+.fixture .panel,
+.fixture .bar,
+.fixture .prompt,
+.fixture .notice,
+.fixture footer,
+.fixture .items {
+  background: #251932f5;
+  box-shadow: 0 4px 0 #140e24;
+  padding: 0.65em 1em;
+  border-radius: 6px;
+}
+.fixture .panel {
+  position: absolute;
+  left: 6%;
+  width: min(360px, 76vw);
+  border: 2px solid #e89654;
+  padding: 1.6em;
+  max-height: 75vh;
+  overflow: auto;
+  pointer-events: auto;
+}
+.fixture h1,
+.fixture h2 {
+  font: 900 2.3em/1.03 system-ui;
+  letter-spacing: -0.045em;
+  margin: 0.3em 0;
+}
+.fixture strong,
+.fixture b,
+.fixture small,
+.fixture .prompt {
+  color: #ffc469;
+}
+.fixture p {
+  background: #45263c;
+  padding: 0.8em;
+  border-left: 3px solid #e97450;
+}
+.fixture button {
+  background: #ffbf54;
+  color: #29172d;
+  border: 0;
+  border-radius: 4px;
+  box-shadow: 0 4px #ba5235;
+  font: inherit;
+  padding: 0.55em 1em;
+  margin: 1em 0.7em 0 0;
+  cursor: pointer;
+}
+.fixture button:is(:focus-visible, :hover) {
+  background: #fff2bd;
+  outline: 2px solid white;
+}
+.fixture .bar,
+.fixture footer,
+.fixture .items,
+.fixture .notice,
+.fixture .prompt {
+  position: absolute;
+  white-space: pre-wrap;
+}
+.fixture .bar {
+  top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 2em;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.fixture .bar b {
+  font: bold 1.4em monospace;
+}
+.fixture footer {
+  bottom: 10px;
+  font-size: 0.84em;
+  text-align: center;
+}
+.fixture .items {
+  top: 12px;
+  right: 12px;
+  text-transform: capitalize;
+  font-size: 0.78em;
+  max-width: 12vw;
+}
+.fixture .notice {
+  top: 18%;
+  background: #8e3341;
+}
+.fixture .prompt {
+  bottom: 12%;
+}
+@media (max-width: 1050px) {
+  .fixture .items {
+    top: auto;
+    bottom: 18%;
+    left: 6px;
+    right: auto;
+  }
+  .fixture .bar {
+    gap: 0.3em 1em;
+  }
+  .fixture .goal {
+    order: 4;
+    width: 100%;
+    text-align: center;
+  }
+}
+@media (max-height: 480px) {
+  .fixture .panel {
+    font-size: 11px;
+    padding: 1em;
+  }
+  .fixture footer {
+    display: none;
+  }
+}

@@ -35,7 +35,7 @@ A win on any difficulty opens the next chapter. Previous wins, best times per di
 
 For permission in Weekend, wash the bedroom lunchbox at the kitchen sink, ask Amma and promise to be back by seven. Get shoes near the veranda or be ready to show permission. For a covert main exit, watch the patrol and cross unseen. For the side gate, collect the study key and avoid the dog or use biscuits. The same key opens the terrace latch. Only the street gate interaction counts as leaving the house.
 
-Easy, Normal, Hard and Indian Parents start with 360, 300, 245 and 210 real seconds respectively. Harder modes sharpen hearing, increase suspicion and reduce cone detail. Settings are available at the title and during pause.
+Easy, Normal, Hard and Asian start with 360, 300, 245 and 210 real seconds respectively. Harder modes sharpen hearing, increase suspicion and reduce cone detail. Settings are available at the title and during pause.
 
 ## Build and verify
 

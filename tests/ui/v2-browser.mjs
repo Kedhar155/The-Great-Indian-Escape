@@ -38,7 +38,7 @@ try {
   const campTxt = await uiText();
   assert.match(campTxt, /THE WEEKEND/i);
   assert.match(campTxt, /LOCKED/i);
-  assert.match(campTxt, /INDIAN PARENTS/i);
+  assert.match(campTxt, /ASIAN/i);
   assert.match(campTxt, /NORMAL/i);
 
   // Select Easy then back to Normal (medium)

@@ -94,10 +94,10 @@ describe("P3 contract helpers", () => {
     );
   });
 
-  it("maps Normal to medium and Indian Parents to parents", () => {
+  it("maps Normal to medium and Asian to parents", () => {
     expect(DIFFICULTY_BY_ID.medium.label).toBe("Normal");
     expect(DIFFICULTY_BY_ID.medium.weekendSeconds).toBe(300);
-    expect(DIFFICULTY_BY_ID.parents.label).toBe("Indian Parents");
+    expect(DIFFICULTY_BY_ID.parents.label).toBe("Asian");
     expect(DIFFICULTY_BY_ID.parents.weekendSeconds).toBe(210);
   });
 });

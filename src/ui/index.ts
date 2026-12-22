@@ -676,7 +676,7 @@ export function mountUI(
     addDetail("MAIN OBJECTIVE", activeCh.objective);
     panel.append(detail);
 
-    // Difficulty selector (Normal -> medium, Indian Parents -> parents)
+    // Difficulty selector (Normal -> medium, Asian -> parents)
     const diffSection = el("div");
     diffSection.append(el("div", "pd-micro-label", "DIFFICULTY"));
     const diffGrid = el("div", "pd-diff-grid");

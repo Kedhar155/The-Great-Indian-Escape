@@ -4,7 +4,7 @@
 1. **Title (`view === null`, `menuScreen === "title"`)**: Play, Controls, Settings, Mute toggle, Arjun teaser, isometric movement hint (`W ↗ A ↖ S ↙ D ↘`).
 2. **Chapter & Difficulty Selection (`view === null`, `menuScreen === "campaign"`)**:
    - Exposes `weekend` directly during slice; shows locked chapters with requirements.
-   - Difficulty options: `Easy` (`easy`), `Normal` (`medium`), `Hard` (`hard`), `Indian Parents` (`parents`).
+   - Difficulty options: `Easy` (`easy`), `Normal` (`medium`), `Hard` (`hard`), `Asian` (`parents`).
    - Sends selected `Config` via `send({ type: "start", config })` without overwriting with Weekend default.
 3. **Arjun Opening Message (`menuScreen === "opening"`)**: Chapter-specific clue/deadline + `Enter Bedroom ↵`. Never replayed on `retry` or `new`.
 4. **In-Play v2 HUD**:

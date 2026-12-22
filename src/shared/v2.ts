@@ -71,7 +71,7 @@ export const difficulties = {
   easy: { name: "Easy", seconds: 360, vision: 4, gain: 0.7 },
   medium: { name: "Normal", seconds: 300, vision: 5, gain: 1 },
   hard: { name: "Hard", seconds: 245, vision: 6, gain: 1.3 },
-  parents: { name: "Indian Parents", seconds: 210, vision: 6, gain: 1.5 },
+  parents: { name: "Asian", seconds: 210, vision: 6, gain: 1.5 },
 } as const;
 export const siteIds = [
   "wallet.laundry",

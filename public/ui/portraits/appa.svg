@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" fill="none">
+    <rect width="160" height="160" rx="10" fill="#141213"/>
+    <circle cx="80" cy="78" r="60" fill="#A65D43" fill-opacity="0.22"/>
+    <!-- Cream/brown collared house shirt -->
+    <path d="M24 156C30 122 52 113 80 113C108 113 130 122 136 156" fill="#3B2B22" stroke="#C4A16A" stroke-width="2"/>
+    <path d="M64 113L80 132L96 113" stroke="#F1E6D0" stroke-opacity="0.7" stroke-width="2"/>
+    <!-- Folded newspaper edge at bottom -->
+    <path d="M38 144L122 138L126 156H34L38 144Z" fill="#F1E6D0" fill-opacity="0.88" stroke="#C4A16A" stroke-width="1.5"/>
+    <line x1="48" y1="149" x2="88" y2="146" stroke="#101112" stroke-width="2"/>
+    <!-- Neck & Head -->
+    <rect x="69" y="96" width="22" height="20" rx="6" fill="#9E6342"/>
+    <path d="M51 62C51 37 109 37 109 62C109 92 97 105 80 105C63 105 51 92 51 62Z" fill="#AC6E4B" stroke="#E49A42" stroke-width="1.5"/>
+    <!-- Salt-and-pepper side-parted hair -->
+    <path d="M50 61C49 34 72 30 90 33C105 35 111 46 110 61C104 46 92 43 70 44C58 45 53 52 50 61Z" fill="#252426"/>
+    <!-- Lowered rectangular reading glasses -->
+    <rect x="57" y="67" width="19" height="11" rx="2" fill="#141213" fill-opacity="0.35" stroke="#E49A42" stroke-width="2"/>
+    <rect x="84" y="67" width="19" height="11" rx="2" fill="#141213" fill-opacity="0.35" stroke="#E49A42" stroke-width="2"/>
+    <line x1="76" y1="71" x2="84" y2="71" stroke="#E49A42" stroke-width="2"/>
+    <!-- Skeptical eyes peering over rims -->
+    <path d="M60 62H74M86 62H100" stroke="#1A1819" stroke-width="2.6" stroke-linecap="round"/>
+    <circle cx="67" cy="66" r="2.3" fill="#101112"/><circle cx="93" cy="66" r="2.3" fill="#101112"/>
+    <!-- Classic trimmed Tamil father moustache -->
+    <path d="M67 86C73 82 87 82 93 86C88 88.5 72 88.5 67 86Z" fill="#1F1D1E"/>
+  </svg>

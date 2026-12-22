@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" fill="none">
+    <rect width="160" height="160" rx="10" fill="#141213"/>
+    <circle cx="80" cy="78" r="60" fill="#6E1E2A" fill-opacity="0.3"/>
+    <!-- Rich burgundy silk saree with gold zari -->
+    <path d="M24 156C30 122 52 112 80 112C108 112 130 122 136 156" fill="#651B28" stroke="#E49A42" stroke-width="2.4"/>
+    <path d="M50 156L112 116" stroke="#C4A16A" stroke-width="8"/>
+    <!-- Gold necklace -->
+    <path d="M66 112C72 123 88 123 94 112" stroke="#E49A42" stroke-width="2.6"/>
+    <!-- Neck & Head -->
+    <rect x="70" y="96" width="20" height="19" rx="6" fill="#A96C47"/>
+    <path d="M53 64C53 40 107 40 107 64C107 91 95 103 80 103C65 103 53 91 53 64Z" fill="#B87852" stroke="#E49A42" stroke-width="1.5"/>
+    <path d="M51 65C50 36 74 31 80 35C86 31 110 36 109 65C102 49 88 45 80 48C72 45 58 49 51 65Z" fill="#1B181A"/>
+    <!-- Gold jhumka earrings -->
+    <path d="M48 78L44 87H52L48 78ZM112 78L108 87H116L112 78Z" fill="#E49A42"/>
+    <!-- Sharp alert Intelligence Bureau gaze -->
+    <circle cx="80" cy="58.5" r="2.3" fill="#D54437"/>
+    <path d="M60 61C65 58 72 59 75 62M100 61C95 58 88 59 85 62" stroke="#1B181A" stroke-width="2.4" stroke-linecap="round"/>
+    <circle cx="68" cy="68" r="2.5" fill="#101112"/><circle cx="92" cy="68" r="2.5" fill="#101112"/>
+    <path d="M73 86C78 84.5 83 84.5 88 86" stroke="#541E25" stroke-width="2.3" stroke-linecap="round"/>
+  </svg>

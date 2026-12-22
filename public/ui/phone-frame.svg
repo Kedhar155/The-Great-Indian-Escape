@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 120" fill="none">
+  <rect x="3" y="3" width="354" height="114" rx="18" fill="#141618" stroke="#C4A16A" stroke-width="2" stroke-opacity="0.55"/>
+  <rect x="136" y="12" width="68" height="5" rx="2.5" fill="#2A2D32"/>
+  <circle cx="218" cy="14.5" r="2.8" fill="#57978B" fill-opacity="0.6"/>
+  <!-- Hairline tempered-glass corner crack for student realism -->
+  <path d="M326 4L338 22L355 27" stroke="#F1E6D0" stroke-width="1" stroke-opacity="0.22"/>
+</svg>

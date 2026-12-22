@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" fill="none">
+    <rect width="160" height="160" rx="10" fill="#141213"/>
+    <circle cx="80" cy="78" r="62" fill="#541E25" fill-opacity="0.35"/>
+    <!-- Jasmine mallipoo strand behind bun -->
+    <circle cx="116" cy="74" r="6" fill="#F1E6D0"/><circle cx="118" cy="84" r="5.5" fill="#F1E6D0"/><circle cx="114" cy="94" r="5.5" fill="#F1E6D0"/>
+    <!-- Shoulders & maroon gold-bordered saree -->
+    <path d="M24 156C30 122 52 112 80 112C108 112 130 122 136 156" fill="#541E25" stroke="#C4A16A" stroke-width="2.5"/>
+    <path d="M46 156L108 115" stroke="#E49A42" stroke-width="7"/>
+    <path d="M46 156L108 115" stroke="#F1E6D0" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <!-- Neck & Head -->
+    <rect x="70" y="96" width="20" height="20" rx="6" fill="#A66A46"/>
+    <path d="M52 64C52 40 108 40 108 64C108 92 96 104 80 104C64 104 52 92 52 64Z" fill="#B5754F" stroke="#C4A16A" stroke-width="1.6"/>
+    <!-- Hair parted -->
+    <path d="M50 66C48 36 74 30 80 34C86 30 112 36 110 66C104 49 88 44 80 47C72 44 56 49 50 66Z" fill="#1A1819"/>
+    <!-- Maroon bindi & raised authoritative eyebrow -->
+    <circle cx="80" cy="59" r="2.8" fill="#541E25"/>
+    <path d="M61 63C66 60 72 61 75 63" stroke="#1A1819" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M85 62C89 57.5 96 58 100 61.5" stroke="#1A1819" stroke-width="2.6" stroke-linecap="round"/>
+    <circle cx="68" cy="69" r="2.4" fill="#141213"/><circle cx="92" cy="68.5" r="2.4" fill="#141213"/>
+    <path d="M72 87C77 89.5 84 89 89 86.5" stroke="#541E25" stroke-width="2.4" stroke-linecap="round"/>
+    <circle cx="110" cy="79" r="2.5" fill="#E49A42"/>
+  </svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 88" fill="none" role="img" aria-label="Permission Denied: The Great Indian Escape">
+  <g stroke="#C4A16A" stroke-width="1.8">
+    <rect x="4" y="10" width="52" height="68" rx="6" fill="#151618"/>
+    <path d="M16 18V70M30 18V70M44 18V70" stroke-opacity="0.35"/>
+    <rect x="10" y="38" width="40" height="12" rx="2" fill="#541E25" stroke="#D54437" stroke-width="1.8"/>
+    <path d="M30 41L27.5 47.5M30 41L32.5 47.5" stroke="#F1E6D0" stroke-width="1.7" stroke-linecap="round"/>
+  </g>
+  <text x="72" y="45" fill="#F1E6D0" font-family="'Oswald', 'Impact', 'Arial Narrow', sans-serif" font-size="36" font-weight="700" letter-spacing="3.5">PERMISSION DENIED</text>
+  <line x1="72" y1="56" x2="448" y2="56" stroke="#C4A16A" stroke-width="1.2" stroke-opacity="0.55"/>
+  <text x="73" y="74" fill="#C4A16A" font-family="'Space Grotesk', 'Segoe UI', sans-serif" font-size="13.5" font-weight="700" letter-spacing="5.5">THE GREAT INDIAN ESCAPE</text>
+</svg>

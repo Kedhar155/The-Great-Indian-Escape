@@ -223,16 +223,13 @@ export class ProgressStore {
 
   /**
    * During the slice, Weekend is directly playable.
-   * In complete campaign mode, Home Alone-ish is open first, and each win unlocks the next chapter.
+   * The complete campaign allows all chapters in any order.
    */
   public isChapterUnlocked(chapter: V2Level): boolean {
     if (this.campaignMode === "slice") {
       return chapter === "weekend";
     }
-    const idx = CAMPAIGN_CHAPTERS.findIndex((c) => c.id === chapter);
-    if (idx <= 0) return idx === 0;
-    const prevChapter = CAMPAIGN_CHAPTERS[idx - 1];
-    return this.state.completedChapters.includes(prevChapter.id);
+    return VALID_CHAPTERS.has(chapter);
   }
 
   public getUnlockedChapters(): V2Level[] {

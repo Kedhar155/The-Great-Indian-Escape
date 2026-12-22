@@ -126,17 +126,17 @@ describe("W42 v2 snapshot contract validation", () => {
 });
 
 describe("Versioned local ProgressStore", () => {
-  it("exposes Weekend directly in slice mode and unlocks all 7 chapters sequentially in complete mode", () => {
+  it("keeps the Weekend slice and opens all 7 campaign chapters before any wins", () => {
     const sliceStore = new ProgressStore({ storage: createMemoryStorage(), campaignMode: "slice" });
     expect(sliceStore.isChapterUnlocked("weekend")).toBe(true);
     expect(sliceStore.isChapterUnlocked("home")).toBe(false);
 
     const mem = createMemoryStorage();
     const store = new ProgressStore({ storage: mem, campaignMode: "complete" });
-    expect(store.isChapterUnlocked("home")).toBe(true);
-    expect(store.isChapterUnlocked("weekend")).toBe(false);
+    expect(store.getUnlockedChapters()).toEqual([
+      "home", "weekend", "invasion", "results", "function", "midnight", "wedding",
+    ]);
 
-    // Win each chapter once to unlock all the way to final chapter 'wedding'
     CAMPAIGN_CHAPTERS.forEach((ch, idx) => {
       expect(store.isChapterUnlocked(ch.id)).toBe(true);
       expect(store.recordWin(`run-${idx}`, ch.id, "medium", 220 - idx * 10)).toBe(true);

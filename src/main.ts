@@ -3,7 +3,7 @@ import { Apartment } from "./world/Apartment";
 new Phaser.Game({
   type: Phaser.CANVAS,
   parent: "world",
-  backgroundColor: "#271b36",
+  backgroundColor: "#0b0a0e",
   pixelArt: true,
   roundPixels: true,
   scale: { mode: Phaser.Scale.RESIZE },

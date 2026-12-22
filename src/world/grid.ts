@@ -55,8 +55,14 @@ export const prop = (a: Point) =>
 export const inside = ({ x, y }: Point) =>
   x >= -0.5 && x < 23.5 && y >= -0.5 && y < 15.5;
 // Grid traversal in parametric time. At a vertex check both possible edge pairs.
-function trace(a: Point, b: Point, kind: "move" | "sight" | "sound") {
-  if (!inside(a) || !inside(b)) return true;
+export function trace(
+  a: Point,
+  b: Point,
+  kind: "move" | "sight" | "sound",
+  geometry = { inside, wall, prop },
+) {
+  const { inside: contains, wall: edge, prop: object } = geometry;
+  if (!contains(a) || !contains(b)) return true;
   let c = tile(a);
   const end = tile(b),
     dx = b.x - a.x,
@@ -64,18 +70,24 @@ function trace(a: Point, b: Point, kind: "move" | "sight" | "sound") {
     sx = Math.sign(dx),
     sy = Math.sign(dy);
   function hit(u: Point, v: Point) {
-    if (wall(u, v)) return true;
+    if (edge(u, v)) return true;
     if (
       kind === "sound" ||
       (kind === "sight" && v.x === end.x && v.y === end.y)
     )
       return false;
-    const name = prop(v);
+    const name = object(v);
     return (
       !!name &&
       (kind === "move" ||
         [
           "wardrobe",
+          "tank",
+          "hedge",
+          "car",
+          "booth",
+          "washer",
+          "shrine",
           "fridge",
           "books",
           "bookcase",
@@ -116,12 +128,12 @@ export const grid: Grid = {
   blocked: trace,
   stepOK: (a, b) => !prop(a) && !prop(b) && !trace(a, b, "move"),
 };
-export function move(a: Point, d: Point, gait: Frame["gait"]) {
+export function move(a: Point, d: Point, gait: Frame["gait"], local = grid) {
   if (gait === "idle" || !Math.hypot(d.x, d.y)) return a;
   const k = (balance.speed[gait] * balance.tick) / Math.hypot(d.x, d.y);
   const next = p(a.x + k * d.x, a.y + k * d.y);
   for (const b of [next, p(next.x, a.y), p(a.x, next.y)])
-    if (grid.stepOK(a, b)) return b;
+    if (local.stepOK(a, b)) return b;
   return a;
 }
 export function nearest(a: Point, v: View) {

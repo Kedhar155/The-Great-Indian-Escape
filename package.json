@@ -8,7 +8,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "preview": "vite preview",
-    "test:browser": "node tests/world/browser.mjs"
+    "test:browser": "node tests/world/browser.mjs",
+    "test:world": "node tests/world/preview.mjs"
   },
   "dependencies": {
     "phaser": "^3.90.0"

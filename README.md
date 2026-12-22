@@ -51,3 +51,11 @@ The browser suite starts Vite preview on loopback and uses installed Chrome. For
 Serve the contents of **dist/** over HTTP at the site root. Audio, portraits, icons and original isometric artwork are local. The director runs entirely in the browser. No accounts, provider requests, keys, environment files or server functions are required. Local play works without internet once installed. A hosted copy still needs its static assets served.
 
 See the [demo](docs/demo/DEMO_SCRIPT.md), [release checklist](docs/demo/RELEASE_CHECKLIST.md) and [integration handover](PROJECT_HANDOVER.md).
+
+## V2 world development
+
+Use Node 24 and the same install as above. Run `npm run dev`, append `?world=weekend` to the local URL and choose Play, then Enter Bedroom. This development harness uses a fixed seed of 42, static actors, a timed test question and direct gate results. It exercises geometry and input while the campaign simulation and UI are in development. The default game and release still use the original Weekend rules.
+
+Follow the turquoise markers with E. From the bedroom go D into Study for the spare key and service stairs. Go S through the bedroom door to the landing for main stairs or roof access. The external roof stairs require the key. In the living room head towards the veranda for the front approach, or through the kitchen and utility to reach the backyard. Use the wardrobe from the tile immediately behind it. The compound road marks the two exit boundaries.
+
+Other development views include `?world=midnight`, `?world=function` and `?world=wedding`. Run `npm run test:world` for Chrome development journeys. See [P1 V2 handover](P1_V2_HANDOVER.md) for the integration boundary and remaining acceptance work.

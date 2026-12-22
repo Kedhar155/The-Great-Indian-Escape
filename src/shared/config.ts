@@ -22,6 +22,11 @@ export const cues = [
   "permission",
   "win",
   "loss",
+  "travel",
+  "report",
+  "bark",
+  "ring",
+  "search",
 ] as const;
 export const choices = ["hire", "decline", "promise", "cancel"] as const;
 export const actors = ["amma", "appa", "sibling", "chithi"] as const;
@@ -30,9 +35,9 @@ export const balance = {
   think: 0.1,
   reach: 1.5,
   clatterDistance: 0.6,
-  seconds: { easy: 240, medium: 180, hard: 135 },
-  vision: { easy: 4, medium: 5, hard: 6 },
-  gain: { easy: 0.7, medium: 1, hard: 1.3 },
+  seconds: { easy: 240, medium: 180, hard: 135, parents: 210 },
+  vision: { easy: 4, medium: 5, hard: 6, parents: 6 },
+  gain: { easy: 0.7, medium: 1, hard: 1.3, parents: 1.5 },
   speed: { walk: 3, run: 5, crouch: 1.5 },
   noise: { walk: 2, run: 4, crouch: 0.5, clatter: 8 },
   attenuation: 0.5,

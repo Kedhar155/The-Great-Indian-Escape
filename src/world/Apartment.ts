@@ -132,10 +132,10 @@ export class Apartment extends Phaser.Scene {
         .setDepth(620);
     [
       [4.2, 5.2],
-      [11.5, 5.3],
+      [9.6, 5.8],
       [19.5, 5.3],
-      [7, 13.8],
-      [19.5, 14.3],
+      [7.2, 12.1],
+      [20.0, 14.1],
     ].forEach(([x, y], i) => {
       const q = iso(p(x, y));
       label(q.x, q.y, rooms[i]);

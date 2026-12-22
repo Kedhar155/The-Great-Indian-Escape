@@ -44,3 +44,20 @@ This section supersedes earlier milestone notes. Repository https://github.com/K
 4. P3 replaces their re-export in src/ui/index.ts with mountUI(root: HTMLElement, send: (cmd: Command) => void) returning render(view: View | null, paused: boolean) and dispose(): void. Own src/ui/, public/ui/, public/audio/, tests/ui/, docs/demo/ and coordinated hosting settings. Null shows menu. P3 owns 1–3, accessible HUD, cue dedup by runId/id, mute and audio. The root uses pointer-events none so interactive descendants must enable pointer events. P1 owns movement/E/Esc/R and inserts the display prompt. Keep only one game loop.
 5. Integrate P2 then P3 against the approved base, adapt tests/world/browser.mjs to real UI and outcomes, retire src/world/dev and fixture-only tests once both replacements land. Repeat master slice cases including live vision, caught vs timeout precedence, provider isolation and hearing. Run teammate playtests and freeze the verified release candidate for P3 before filming. No deployment, recording or live provider work has been performed.
 6. Limitations are the stationary fixture and silent temporary UI, keyboard-only controls even at mobile widths, and the build size warning. Real family behaviour, dynamic suspicion, caught logic, final menus, mute, audio and release are pending teammate work. No known blocking P1 defects in the tested routes. Do not expand to stretch levels.
+
+## Shared implementation revision and branch workflow
+Implementation commit 09a20845bb579f393f196001bd98fb1a16f21ef3 is the common code baseline on P1. The next documentation-only commit adds these instructions. Both teammates should branch from that handover commit on origin/P1. Use git rev-parse origin/P1 after fetching to check the revision against the SHA sent by P1. Neither teammate needs to wait for the other.
+
+Fresh checkout (Node 24, npm 11):
+
+    git clone --branch P1 https://github.com/Kedhar155/The-Great-Indian-Escape.git
+    cd The-Great-Indian-Escape
+
+Choose only your own branch:
+
+- P2 runs git switch -c feat/household
+- P3 runs git switch -c feat/interface
+
+Read docs/Permission_Denied_Master.md, the current status above, src/shared/types.ts and src/shared/config.ts. Use your own role brief separately if available. Run npm ci then npm run dev. P2 keeps the temporary UI. P3 keeps the temporary simulation. Do not edit src/world/dev, root dependencies or shared contracts on either feature branch. Coordinate changes with P1.
+
+Run npm run typecheck, npm test and npm run build. Include role-specific tests and a manual run. The original browser test asserts mock-specific strings and timings. Report any changed expectations to P1. After committing your work, push only your own feature branch with git push -u origin HEAD and open a PR with P1 as the base. Include checks, known issues and any integration requests. If you lack write access, ask the repo owner for collaborator access. Keep main unchanged until the team reviews the combined build.

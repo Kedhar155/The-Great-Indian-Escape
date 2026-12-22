@@ -1,5 +1,7 @@
 # Permission Denied — The Great Indian Escape 2.0
 
+**[Play The Great Indian Escape online](https://the-great-indian-escape.vercel.app/)**
+
 A local, single-player isometric stealth game. Get past a joint family, a watchman and a dog while Arjun waits outside. The game uses a physical keyboard and a mouse or keyboard for menus.
 
 ## Play

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+    <path d="M18 10H30M13 15V38M35 15V38" stroke="#57978B" stroke-width="2.2" stroke-linecap="round"/>
+    <rect x="15" y="15" width="18" height="11" rx="2" fill="#1A2927" stroke="#F1E6D0" stroke-width="2"/>
+    <rect x="15" y="27" width="18" height="12" rx="2.5" fill="#1A2927" stroke="#F1E6D0" stroke-width="2"/>
+    <!-- Clean sparkle star -->
+    <path d="M38 8V16M34 12H42" stroke="#57978B" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M20 20L24 18" stroke="#F1E6D0" stroke-width="1.6" stroke-linecap="round"/>
+  </svg>

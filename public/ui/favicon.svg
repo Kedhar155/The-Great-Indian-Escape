@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="12" fill="#101112"/>
+  <rect x="4" y="4" width="56" height="56" rx="9" stroke="#C4A16A" stroke-width="2" stroke-opacity="0.75"/>
+  <!-- Apartment gate bars -->
+  <path d="M16 12V52M26 12V52M38 12V52M48 12V52" stroke="#C4A16A" stroke-width="2.2" stroke-opacity="0.38" stroke-linecap="round"/>
+  <!-- Ornamental South Indian gate arch -->
+  <path d="M13 18C20 11 44 11 51 18" stroke="#C4A16A" stroke-width="2.2" stroke-linecap="round"/>
+  <!-- Heavy brass sliding gate bolt / latch -->
+  <rect x="12" y="27" width="40" height="10" rx="2.5" fill="#18191B" stroke="#E49A42" stroke-width="2"/>
+  <rect x="25" y="24" width="14" height="16" rx="2.5" fill="#D54437" stroke="#F1E6D0" stroke-width="1.8"/>
+  <!-- Keyhole / slipper V-strap negative space motif -->
+  <path d="M32 28.5L29.2 35.5M32 28.5L34.8 35.5" stroke="#F1E6D0" stroke-width="1.9" stroke-linecap="round"/>
+  <circle cx="32" cy="28.5" r="1.4" fill="#F1E6D0"/>
+</svg>

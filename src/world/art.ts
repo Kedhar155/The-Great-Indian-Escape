@@ -1,702 +1,862 @@
-// Original pixel sprites. Coordinates in the pen are native pixels, solids use tile units.
+// Original DS Gen 5 (2.5D top-down) pixel art for Permission Denied — Tamil household.
+// Pure procedural pixel canvas rendering; zero external or copyrighted assets.
 import type { Point } from "../shared/types";
 import { furniture, roomAt, rooms, p, wall } from "./grid";
-export const iso = ({ x, y }: Point) => p(16 * (x - y), 8 * (x + y));
-const ink = "#392339",
-  wood = "#814035",
-  gold = "#ffbc54",
-  cream = "#fff1bc",
-  rose = "#d14c50",
-  dark = "#51283b",
-  teal = "#227071",
-  leaf = "#77ab54",
-  steel = "#9db2bd";
-type Pair = [number, number];
-function pen(w: number, h: number, ox: number, oy: number) {
+
+export const TILE = 24;
+export const WORLD_PAD_X = 40;
+export const WORLD_PAD_Y = 72;
+
+// 2.5D orthographic tilted top-down projection matching DS Gen 5 interiors.
+// Keeps the exact same logical 24x16 grid coordinates as src/world/grid.ts.
+export const iso = ({ x, y }: Point) => p(x * TILE, y * TILE);
+
+const OUT = "#1b1418"; // Crisp dark Gen 5 pixel outline
+const WALL_FACE = "#ebe3d0";
+const WALL_STRIPE = "#dfd5be";
+const WALL_KITCHEN = "#d7e4dc";
+const WALL_KITCHEN_LINE = "#c3d4ca";
+const TRIM_TOP = "#6e4e35";
+const TRIM_SIDE = "#8d6543";
+const BASEBOARD = "#5c3f2b";
+const VOID = "#0b0a0e";
+const SHADOW = "rgba(18, 12, 16, 0.28)";
+
+const WOOD_BED_A = "#dfbc87";
+const WOOD_BED_B = "#d4ad76";
+const WOOD_GUEST_A = "#d5b07d";
+const WOOD_GUEST_B = "#c9a16d";
+const WOOD_HALL_A = "#c79a66";
+const WOOD_HALL_B = "#bc8d58";
+const TILE_KIT_A = "#dce7dc";
+const TILE_KIT_B = "#b2cbb7";
+const TILE_ENT_A = "#c9795b";
+const TILE_ENT_B = "#bc6b4e";
+
+const RUG_TEAL = "#459472";
+const RUG_TEAL_HI = "#5cb08a";
+const RUG_TEAL_DK = "#2e6b52";
+const RUG_PLUM = "#8e3450";
+const RUG_PLUM_HI = "#ad4866";
+const RUG_PLUM_DK = "#5d1f33";
+
+const CREAM = "#f6eed8";
+const GOLD = "#e8a845";
+const ROSE = "#cc4c4f";
+const TEAL = "#348480";
+const LEAF = "#4e944f";
+const LEAF_HI = "#75bd63";
+const STEEL = "#9db0bd";
+const STEEL_HI = "#dbe6ed";
+const STEEL_DK = "#5f717f";
+
+function makeCanvas(w: number, h: number, ox = 0, oy = 0) {
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d")!;
+  ctx.imageSmoothingEnabled = false;
   ctx.translate(ox, oy);
-  function r(x: number, y: number, w: number, h: number, c: string) {
+
+  const r = (x: number, y: number, rw: number, rh: number, c: string) => {
     ctx.fillStyle = c;
-    ctx.fillRect(Math.round(x), Math.round(y), w, h);
-  }
-  function l(x: number, y: number, X: number, Y: number, c: string) {
-    const n = Math.ceil(Math.max(Math.abs(X - x), Math.abs(Y - y))) || 1;
-    for (let i = 0; i <= n; i++)
-      r(x + ((X - x) * i) / n, y + ((Y - y) * i) / n, 1, 1, c);
-  }
-  function poly(c: string, ...v: Pair[]) {
-    const ys = v.map((t) => t[1]);
-    for (let y = Math.ceil(Math.min(...ys)); y < Math.max(...ys); y++) {
-      const xs: number[] = [];
-      v.forEach(([x1, y1], i) => {
-        const [x2, y2] = v[(i + 1) % v.length];
-        if (y1 > y !== y2 > y)
-          xs.push(Math.round(x1 + ((x2 - x1) * (y - y1)) / (y2 - y1)));
-      });
-      r(Math.min(...xs), y, Math.max(...xs) - Math.min(...xs), 1, c);
-    }
-  }
-  function oval(x: number, y: number, a: number, b: number, c: string) {
-    for (let k = -b; k <= b; k++) {
-      const s = Math.round(a * Math.sqrt(1 - (k / (b + 0.3)) ** 2));
-      r(x - s, y + k, s * 2 + 1, 1, c);
-    }
-  }
-  function box(
+    ctx.fillRect(Math.round(x), Math.round(y), Math.round(rw), Math.round(rh));
+  };
+
+  const outlineBox = (
     x: number,
     y: number,
-    w: number,
-    d: number,
-    z: number,
-    h: number,
-    top: string,
-    left = wood,
-    right = dark,
-  ) {
-    function at(i: number, j: number, k: number): Pair {
-      return [16 * (i - j), 8 * (i + j) - k];
+    rw: number,
+    rh: number,
+    fill: string,
+    border = OUT,
+  ) => {
+    r(x, y, rw, rh, border);
+    r(x + 1, y + 1, rw - 2, rh - 2, fill);
+  };
+
+  const oval = (cx: number, cy: number, rx: number, ry: number, c: string) => {
+    for (let dy = -ry; dy <= ry; dy++) {
+      const span = Math.round(rx * Math.sqrt(Math.max(0, 1 - (dy / (ry + 0.3)) ** 2)));
+      r(cx - span, cy + dy, span * 2 + 1, 1, c);
     }
-    const a = at(x, y, z + h),
-      b = at(x + w, y, z + h),
-      c = at(x + w, y + d, z + h),
-      e = at(x, y + d, z + h),
-      f = at(x + w, y + d, z);
-    poly(left, e, c, f, at(x, y + d, z));
-    poly(right, b, c, f, at(x + w, y, z));
-    poly(top, a, b, c, e);
-    l(...e, ...c, "#fff1c34a");
-    l(...c, ...f, "#29112960");
-    l(...e, ...at(x, y + d, z), "#39233980");
-    l(...b, ...at(x + w, y, z), "#39233980");
-  }
-  function pot(x: number, y: number, s = steel) {
-    oval(x, y, 5, 2, ink);
-    r(x - 5, y - 6, 11, 6, s);
-    r(x - 4, y - 5, 2, 5, cream);
-    r(x + 3, y - 5, 3, 5, "#50294077");
-    oval(x, y - 6, 6, 2, cream);
-    oval(x, y - 6, 4, 1, dark);
-  }
-  return { canvas, ctx, r, l, poly, oval, box, pot };
+  };
+
+  const line = (x0: number, y0: number, x1: number, y1: number, c: string) => {
+    const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+    for (let i = 0; i <= steps; i++) {
+      r(x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps, 1, 1, c);
+    }
+  };
+
+  const steelPot = (cx: number, cy: number) => {
+    oval(cx, cy, 4, 2, OUT);
+    r(cx - 3, cy - 5, 7, 5, STEEL);
+    r(cx - 2, cy - 4, 2, 4, STEEL_HI);
+    r(cx + 2, cy - 4, 1, 4, STEEL_DK);
+    oval(cx, cy - 5, 4, 2, STEEL_HI);
+    oval(cx, cy - 5, 2, 1, STEEL_DK);
+  };
+
+  return { canvas, ctx, r, outlineBox, oval, line, steelPot };
 }
+
+function drawWovenRug(
+  r: (x: number, y: number, w: number, h: number, c: string) => void,
+  tx: number,
+  ty: number,
+  tw: number,
+  th: number,
+  main: string,
+  hi: string,
+  dk: string,
+) {
+  const x = Math.round(tx * TILE - TILE / 2 + 2);
+  const y = Math.round(ty * TILE - TILE / 2 + 2);
+  const w = tw * TILE - 4;
+  const h = th * TILE - 4;
+
+  // Rounded dark DS pixel border
+  r(x + 2, y, w - 4, h, OUT);
+  r(x, y + 2, w, h - 4, OUT);
+  r(x + 1, y + 1, w - 2, h - 2, dk);
+  r(x + 3, y + 3, w - 6, h - 6, main);
+
+  // Subtle woven plaid grid lines (iconic Gen 5 living room texture)
+  for (let gx = x + 9; gx < x + w - 5; gx += 12) {
+    r(gx, y + 4, 2, h - 8, hi);
+  }
+  for (let gy = y + 9; gy < y + h - 5; gy += 12) {
+    r(x + 4, gy, w - 8, 2, hi);
+  }
+  // Inner crisp trim border
+  r(x + 4, y + 4, w - 8, 1, CREAM);
+  r(x + 4, y + h - 5, w - 8, 1, dk);
+}
+
+function drawBarredWindow(
+  r: (x: number, y: number, w: number, h: number, c: string) => void,
+  x: number,
+  y: number,
+) {
+  const w = 32,
+    h = 20;
+  r(x - 1, y - 1, w + 2, h + 2, OUT);
+  r(x, y, w, h, TRIM_TOP);
+  // Twilight blue/amber 5:30 PM sky gradient
+  r(x + 3, y + 3, w - 6, 5, "#46689e");
+  r(x + 3, y + 8, w - 6, 5, "#6889bd");
+  r(x + 3, y + 13, w - 6, 4, "#f0b775");
+  // Subtle diagonal glass gleam
+  r(x + 5, y + 4, 2, 10, "rgba(255,255,255,0.28)");
+  r(x + 19, y + 4, 2, 10, "rgba(255,255,255,0.22)");
+  // Wooden mullions + Tamil window grill bars
+  r(x + 15, y + 2, 2, h - 4, TRIM_TOP);
+  r(x + 9, y + 2, 1, h - 4, "#3d2a1c");
+  r(x + 22, y + 2, 1, h - 4, "#3d2a1c");
+  r(x + 2, y + 10, w - 4, 1, "#3d2a1c");
+  // Window sill
+  r(x - 2, y + h, w + 4, 3, OUT);
+  r(x - 1, y + h, w + 2, 2, TRIM_SIDE);
+}
+
 export function floorArt() {
-  const { canvas, ctx, r, l, poly, box, oval } = pen(1400, 850, 560, 180);
-  const colors = [
-    ["#e49a69", "#ecab78"],
-    ["#c87455", "#d5805c"],
-    ["#97b5a1", "#bdd0ae"],
-    ["#e6a164", "#eaaa71"],
-    ["#b95845", "#ce6951"],
-  ];
-  for (let x = 0; x < 24; x++)
+  const mapW = 24 * TILE;
+  const mapH = 16 * TILE;
+  const { canvas, ctx, r, oval, line } = makeCanvas(
+    mapW + WORLD_PAD_X * 2,
+    mapH + WORLD_PAD_Y + 48,
+    WORLD_PAD_X,
+    WORLD_PAD_Y,
+  );
+
+  // Classic DS Gen 5 solid dark exterior void framing the house cutaway
+  r(-WORLD_PAD_X, -WORLD_PAD_Y, canvas.width, canvas.height, VOID);
+
+  const half = TILE / 2;
+
+  // Outer cutaway dark bevel border around entire apartment
+  r(-half - 6, -half - 44, mapW + 12, mapH + 52, "#1c171b");
+  r(-half - 4, -half - 42, mapW + 8, mapH + 48, TRIM_TOP);
+
+  // 1. Floor tiles per room
+  for (let x = 0; x < 24; x++) {
     for (let y = 0; y < 16; y++) {
-      const i = rooms.indexOf(roomAt(p(x, y))),
-        { x: a, y: b } = iso(p(x, y));
-      box(x - 0.5, y - 0.5, 1, 1, -8, 8, colors[i][(x + y) % 2], wood, dark);
-      l(a - 15, b, a, b - 7, "#ffedad77");
-      l(a, b - 7, a + 15, b, "#fff8c244");
-      for (let j = 0; j < 6; j++)
-        r(
-          a + ((x * 7 + y * 5 + j * 13) % 17) - 8,
-          b + ((x + y + j * 5) % 7) - 3,
-          2,
-          1,
-          "#70233412",
-        );
-      oval(a, b - 8, 2, 1, i === 2 ? teal : "#a95240");
-      if (i === 1 || i === 4) {
-        for (const s of [-1, 1]) {
-          l(a + s * 5, b, a, b + s * 3, "#f9af6e");
-          l(a + s * 5, b, a, b - s * 3, "#f9af6e");
+      const i = rooms.indexOf(roomAt(p(x, y)));
+      const px = x * TILE - half;
+      const py = y * TILE - half;
+      const alt = (x + y) % 2 === 0;
+
+      if (i === 0 || i === 1 || i === 3) {
+        // Warm wooden plank flooring (Bedroom / Guest / Hall — DS Gen 5 interior look)
+        const base =
+          i === 0
+            ? alt
+              ? WOOD_BED_A
+              : WOOD_BED_B
+            : i === 1
+              ? alt
+                ? WOOD_GUEST_A
+                : WOOD_GUEST_B
+              : alt
+                ? WOOD_HALL_A
+                : WOOD_HALL_B;
+        r(px, py, TILE, TILE, base);
+        // Horizontal plank seams & subtle staggered grain
+        for (let pyo = 0; pyo < TILE; pyo += 8) {
+          r(px, py + pyo, TILE, 1, "rgba(76, 48, 28, 0.24)");
+          r(px, py + pyo + 1, TILE, 1, "rgba(255, 240, 200, 0.14)");
         }
+        const seam = (x * 7 + y * 13) % 16;
+        r(px + seam, py, 1, 8, "rgba(76, 48, 28, 0.22)");
+        r(px + ((seam + 11) % 22), py + 8, 1, 8, "rgba(76, 48, 28, 0.22)");
+        r(px + ((seam + 5) % 22), py + 16, 1, 8, "rgba(76, 48, 28, 0.22)");
+      } else if (i === 2) {
+        // Kitchen soft cream & sage checkerboard ceramic tiles
+        r(px, py, TILE, TILE, alt ? TILE_KIT_A : TILE_KIT_B);
+        r(px, py, TILE, 1, "rgba(255,255,255,0.35)");
+        r(px, py, 1, TILE, "rgba(255,255,255,0.25)");
+        r(px, py + TILE - 1, TILE, 1, "rgba(50,76,62,0.18)");
+        r(px + TILE - 1, py, 1, TILE, "rgba(50,76,62,0.18)");
+      } else {
+        // Entryway warm terracotta oxide tiles
+        r(px, py, TILE, TILE, alt ? TILE_ENT_A : TILE_ENT_B);
+        r(px, py, TILE, 1, "rgba(255,230,200,0.22)");
+        r(px + 3, py + 3, TILE - 6, TILE - 6, "rgba(130, 56, 36, 0.10)");
+        r(px, py + TILE - 1, TILE, 1, "rgba(62,24,18,0.26)");
+        r(px + TILE - 1, py, 1, TILE, "rgba(62,24,18,0.26)");
       }
-      if (x === 0 || y === 0) box(x - 0.5, y - 0.5, 1, 1, 0, 0, "#41193244");
     }
-  // Woven carpets with stepped borders, centre motifs and fringe
-  for (const [x, y, w, h, c] of [
-    [2, 2, 4, 3, teal],
-    [10, 2, 3, 3, "#872f4b"],
-    [6, 8, 6, 3, "#a83345"],
-    [19, 11, 3, 3, "#742e40"],
-  ] as const) {
-    [dark, c, gold, c, cream, c].forEach((col, i) => {
-      const t = i * 0.07;
-      box(x - 0.5 + t, y - 0.5 + t, w - t * 2, h - t * 2, 0, 0, col);
-    });
-    for (let i = 0; i < w; i++)
-      for (let j = 0; j < h; j++) {
-        const a = iso(p(x + i, y + j));
-        oval(a.x, a.y, 4, 2, "#ffbb6955");
-        r(a.x - 1, a.y, 3, 1, cream);
-      }
-    for (let i = 0; i < w * 4; i++)
-      for (const j of [-0.5, h - 0.5]) {
-        const a = iso(p(x - 0.4 + i / 4, y + j));
-        l(a.x, a.y, a.x + (j < 0 ? 3 : -3), a.y + (j < 0 ? -2 : 2), cream);
-      }
   }
-  // Kolam
+
+  // 2. Iconic DS Gen 5 woven bordered rugs
+  drawWovenRug(r, 2, 3, 4, 3, RUG_TEAL, RUG_TEAL_HI, RUG_TEAL_DK); // Bedroom rug
+  drawWovenRug(r, 10, 2, 3, 3, RUG_PLUM, RUG_PLUM_HI, RUG_PLUM_DK); // Guest room rug
+  drawWovenRug(r, 6, 9, 6, 3, RUG_TEAL, RUG_TEAL_HI, RUG_TEAL_DK); // Hall centrepiece rug
+  drawWovenRug(r, 18, 9, 2, 2, RUG_PLUM, RUG_PLUM_HI, RUG_PLUM_DK); // Entry accent rug (clear of kolam)
+
+  // Traditional white rice-flour Kolam in the entryway near the gate
+  const kx = 20 * TILE;
+  const ky = 13 * TILE;
   for (let k = 0; k < 8; k++) {
-    const a = iso(p(20, 12));
-    let prev = a;
-    for (let j = 1; j <= 24; j++) {
-      const t = (k * Math.PI) / 4 + Math.sin((j * Math.PI) / 12) * 0.31,
-        d = 20 * Math.sin((j * Math.PI) / 24),
-        q = p(a.x + d * Math.cos(t), a.y + (d * Math.sin(t)) / 2);
-      l(prev.x, prev.y, q.x, q.y, cream);
-      prev = q;
+    const a = (k * Math.PI) / 4;
+    const x1 = kx + Math.cos(a) * 14;
+    const y1 = ky + Math.sin(a) * 14;
+    line(kx, ky, x1, y1, "rgba(246, 238, 216, 0.65)");
+    oval(x1, y1, 2, 2, "rgba(246, 238, 216, 0.72)");
+  }
+  oval(kx, ky, 4, 4, "rgba(246, 238, 216, 0.8)");
+  oval(kx, ky, 2, 2, ROSE);
+
+  // 3. Soft vertical north back wall (y = -0.5, height 38px)
+  const wallH = 38;
+  const wallTop = -half - wallH;
+  for (let px = -half; px < mapW - half; px++) {
+    const tileX = Math.floor((px + half) / TILE);
+    const isKitchen = tileX >= 16;
+    const isStripe = Math.floor(px / 8) % 2 === 0;
+    const wallCol = isKitchen
+      ? isStripe
+        ? WALL_KITCHEN
+        : WALL_KITCHEN_LINE
+      : isStripe
+        ? WALL_FACE
+        : WALL_STRIPE;
+    r(px, wallTop, 1, wallH, wallCol);
+  }
+  // Wall top cap & wood trim + baseboard
+  r(-half - 2, wallTop - 3, mapW + 4, 3, TRIM_TOP);
+  r(-half, wallTop, mapW, 2, "#cfc4ad");
+  r(-half, -half - 6, mapW, 6, BASEBOARD);
+  r(-half, -half - 7, mapW, 1, TRIM_SIDE);
+  // Subtle contact shadow cast onto top floor row by north wall
+  r(-half, -half, mapW, 5, "rgba(20, 12, 16, 0.16)");
+
+  // Vertical wooden wall pilasters separating Bedroom / Guest / Kitchen along north wall
+  for (const bx of [8, 16]) {
+    const px = bx * TILE - half - 3;
+    r(px, wallTop - 2, 6, wallH + 4, OUT);
+    r(px + 1, wallTop - 1, 4, wallH + 2, TRIM_SIDE);
+  }
+
+  // Barred dusk windows casting gentle 5:30 PM blue-gold light
+  drawBarredWindow(r, 3 * TILE - 16, wallTop + 9);
+  drawBarredWindow(r, 12 * TILE - 16, wallTop + 9);
+  drawBarredWindow(r, 20 * TILE - 16, wallTop + 9);
+
+  // Small framed portrait accents on north wall (placed in clear gaps between furniture)
+  for (const fx of [4 * TILE + 8, 13 * TILE + 6, 17 * TILE + 8]) {
+    r(fx, wallTop + 6, 14, 15, OUT);
+    r(fx + 1, wallTop + 7, 12, 13, GOLD);
+    r(fx + 2, wallTop + 8, 10, 11, "#2f4e52");
+    oval(fx + 7, wallTop + 12, 2, 2, "#db8b58");
+    r(fx + 4, wallTop + 15, 6, 3, ROSE);
+  }
+
+  // 4. Clean internal room divider walls (respecting exact openings from grid.ts!)
+  // Horizontal wall at y = 6/7 boundary (leaving openings at x = 4, 12, 20)
+  for (let x = 0; x < 24; x++) {
+    if (!wall(p(x, 6), p(x, 7))) {
+      // Wooden doorway threshold mat/strip
+      const px = x * TILE - half;
+      const py = 7 * TILE - half - 2;
+      r(px, py, TILE, 5, "#6b472d");
+      r(px + 2, py + 1, TILE - 4, 2, "#a97d52");
+      continue;
+    }
+    const px = x * TILE - half;
+    const py = 7 * TILE - half - 8;
+    // Top cap
+    r(px, py - 4, TILE, 4, OUT);
+    r(px, py - 3, TILE, 3, WALL_FACE);
+    // Vertical inner face facing south
+    r(px, py, TILE, 8, OUT);
+    r(px, py + 1, TILE, 6, "#bfb399");
+    r(px, py + 6, TILE, 2, BASEBOARD);
+    // Subtle drop shadow south of divider
+    r(px, py + 8, TILE, 4, "rgba(20, 12, 16, 0.18)");
+  }
+
+  // Vertical dividers at x = 7/8 (y<7, open y=3), x = 15/16 (open y=4 or y=13)
+  for (let y = 0; y < 16; y++) {
+    for (const bx of [8, 16]) {
+      if (bx === 8 && y >= 7) continue;
+      const closed = wall(p(bx - 1, y), p(bx, y));
+      const px = bx * TILE - half - 3;
+      const py = y * TILE - half;
+      if (!closed) {
+        r(px, py, 6, TILE, "#6b472d");
+        r(px + 2, py + 2, 2, TILE - 4, "#a97d52");
+        continue;
+      }
+      r(px, py, 6, TILE, OUT);
+      r(px + 1, py, 4, TILE, "#ded5bf");
+      r(px + 4, py, 1, TILE, "#b0a38b");
     }
   }
-  for (const [_, x, y, w = 1, h = 1] of furniture) {
-    box(x - w + 0.45, y - h + 0.5, w + 0.25, h + 0.3, 0, 0, "#641e3144");
+
+  // Left, right & bottom crisp cutaway frame rims
+  r(-half - 4, -half - 4, 4, mapH + 8, OUT);
+  r(-half - 3, -half - 3, 2, mapH + 6, TRIM_SIDE);
+  r(mapW - half, -half - 4, 4, mapH + 8, OUT);
+  r(mapW - half + 1, -half - 3, 2, mapH + 6, TRIM_SIDE);
+  r(-half - 4, mapH - half, mapW + 8, 5, OUT);
+  r(-half - 3, mapH - half + 1, mapW + 6, 3, TRIM_TOP);
+
+  // Soft subtle floor shadows only under small open pickups (props carry their own pixel shading)
+  // (Legacy flat grey furniture shadow rectangles removed for clean DS Gen 5 look.)
+
+  // Warm 5:30 PM sunlight shafts from north barred windows
+  for (const wx of [3 * TILE, 12 * TILE, 20 * TILE]) {
+    const grad = ctx.createRadialGradient(wx, TILE * 0.6, 6, wx, TILE * 1.4, 72);
+    grad.addColorStop(0, "rgba(255, 224, 150, 0.30)");
+    grad.addColorStop(0.55, "rgba(244, 185, 102, 0.10)");
+    grad.addColorStop(1, "rgba(244, 185, 102, 0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(wx - 72, -TILE, 144, 160);
   }
-  // Back walls: painted plaster, timber skirting, framed portraits, barred sunset windows
-  for (const side of [1, -1]) {
-    const len = side === 1 ? 24 : 16;
-    for (let i = 0; i < len * 16; i++) {
-      const x = i * side,
-        y = Math.floor(i / 2) - 8;
-      const c =
-        side < 0
-          ? "#c87554"
-          : i < 128
-            ? "#ffbd76"
-            : i < 256
-              ? "#ea9561"
-              : "#83b5a0";
-      r(x, y - 51, 1, 51, c);
-      r(x, y - 51, 1, 5, "#722e382e");
-      r(x, y - 52, 1, 2, cream);
-      r(x, y - 55, 1, 3, wood);
-      r(x, y - 12, 1, 12, "#7b37413a");
-      r(x, y - 11, 1, 2, gold);
-      r(x, y - 6, 1, 6, wood);
-      r(x, y - 2, 1, 2, dark);
-      if (i % 16 === 0) r(x, y - 9, 1, 3, rose);
-    }
-    for (const start of side === 1 ? [42, 182, 340] : [35, 175]) {
-      for (let i = 0; i < 36; i++) {
-        const x = (start + i) * side,
-          y = Math.floor((start + i) / 2) - 23;
-        r(x, y - 32, 1, 34, dark);
-        r(x, y - 31, 1, 30, wood);
-        if (i > 2 && i < 33) {
-          r(x, y - 29, 1, 27, "#ff8e5b");
-          r(x, y - 23, 1, 21, gold);
-          r(x, y - 15, 1, 13, cream);
-          const h = [6, 3, 8, 5, 9, 4][Math.floor(i / 6)];
-          r(x, y - h - 2, 1, h, "#ec7051");
-          if (i % 8 === 0) r(x, y - 29, 1, 27, wood);
-          for (const j of [7, 15, 23]) r(x, y - j, 1, 1, wood);
-        }
-        if (i < 7 || i > 28) {
-          r(x, y - 33, 1, 36 + (i % 3), [rose, "#9f3145", "#f36753"][i % 3]);
-          r(x, y - 13, 1, 2, gold);
-        }
-        r(x, y, 1, 2, cream);
-      }
-      const a = start * side,
-        b = start / 2 - 7;
-      for (let i = 0; i < 3; i++) {
-        const x = a + i * 11 * side,
-          y = b + i * 5.5;
-        poly(
-          "#ffec873d",
-          [x, y],
-          [x + 9 * side, y + 4],
-          [x - 56 * side, y + 37],
-          [x - 65 * side, y + 33],
-        );
-      }
-    }
-    for (const i of side === 1
-      ? [14, 96, 142, 275, 302]
-      : [81, 128, 147, 223]) {
-      for (let j = 0; j < 15; j++) {
-        const x = (i + j) * side,
-          y = Math.floor((i + j) / 2) - 26;
-        r(x, y - 19, 1, 21, dark);
-        r(x, y - 18, 1, 18, gold);
-        if (j > 1 && j < 13) r(x, y - 16, 1, 14, teal);
-      }
-      const x = (i + 7) * side,
-        y = Math.floor((i + 7) / 2) - 35;
-      oval(x, y, 4, 5, ink);
-      oval(x, y + 1, 3, 3, "#db8750");
-      oval(x, y + 5, 4, 2, [rose, "#384868", leaf, "#e98632"][i % 4]);
-      r(x - 1, y, 1, 1, ink);
-      r(x + 2, y, 1, 1, ink);
-      if (i % 2) r(x - 1, y + 2, 4, 1, ink);
-    }
-  }
-  // Door sills and low cutaway partitions
-  for (let x = 0; x < 24; x++)
-    for (let y = 0; y < 16; y++)
-      for (const [i, j] of [
-        [1, 0],
-        [0, 1],
-      ]) {
-        if (
-          !(i
-            ? x === 23 || x === 15 || (x === 7 && y < 7)
-            : y === 6 || y === 15)
-        )
-          continue;
-        const closed = wall(p(x, y), p(x + i, y + j));
-        box(
-          x - 0.5 + i * 0.94,
-          y - 0.5 + j * 0.94,
-          i ? 0.12 : 1,
-          j ? 0.12 : 1,
-          0,
-          closed ? 6 : 1,
-          closed ? "#ffce87" : gold,
-          wood,
-          dark,
-        );
-        if (!closed)
-          for (const end of [0, 0.9])
-            box(
-              x - 0.5 + i * 0.9 + j * end,
-              y - 0.5 + j * 0.9 + i * end,
-              0.15,
-              0.15,
-              0,
-              11,
-              gold,
-              rose,
-              dark,
-            );
-      }
-  // Warm pools of light fall across the tilework.
-  for (const [x, y] of [
-    [50, 10],
-    [190, 78],
-    [355, 161],
-    [-40, 20],
-    [-169, 87],
-  ]) {
-    const glow = ctx.createRadialGradient(x, y, 4, x, y, 72);
-    glow.addColorStop(0, "#ffed8970");
-    glow.addColorStop(0.55, "#ffb04026");
-    glow.addColorStop(1, "#ff9b3500");
-    ctx.fillStyle = glow;
-    ctx.fillRect(x - 72, y - 72, 144, 144);
-  }
+
   return canvas;
 }
+
 export function objectArt(name: string, frame = 0) {
-  const { canvas, r, l, oval, box, pot } = pen(160, 144, 80, 112);
-  const brass = "#e88b31",
-    blue = "#476285",
-    white = "#fffde0";
-  const legs = (w: number, d: number, h: number) => {
-    for (const x of [-w + 0.56, 0.32])
-      for (const y of [-d + 0.56, 0.32])
-        box(x, y, 0.14, 0.14, 0, h, wood, dark, ink);
+  // Large enough for 3x2 furniture anchored at south-east tile center (ox, oy)
+  const cw = 104,
+    ch = 112,
+    ox = 72,
+    oy = 88;
+  const { canvas, r, outlineBox, oval, line, steelPot } = makeCanvas(cw, ch, ox, oy);
+  const t = TILE;
+  const wood = "#96613e";
+  const woodHi = "#ba8054";
+  const woodDk = "#623d26";
+
+  // Helper: draw 2.5D top-down box anchored by SE tile center (0,0)
+  const box2d = (
+    wTiles: number,
+    hTiles: number,
+    heightPx: number,
+    topCol: string,
+    frontCol: string,
+  ) => {
+    const x0 = -(wTiles - 0.5) * t + 1;
+    const y1 = 0.5 * t - 1;
+    const w = wTiles * t - 2;
+    const d = hTiles * t - 2;
+    const y0 = y1 - d;
+
+    // Front vertical face
+    outlineBox(x0, y1 - heightPx, w, heightPx, frontCol);
+    // Top horizontal face lifted by heightPx
+    outlineBox(x0, y0 - heightPx, w, d, topCol);
+    // Subtle top edge highlight
+    r(x0 + 1, y0 - heightPx + 1, w - 2, 1, "rgba(255,255,255,0.28)");
+    return { x0, y0: y0 - heightPx, w, d, y1 };
   };
-  const pillow = (x: number, y: number, z: number, c: string) => {
-    box(x, y, 0.66, 0.45, z, 3, c, "#e9a45e", rose);
-    box(x + 0.05, y + 0.05, 0.56, 0.35, z + 3, 1, c, c, c);
-  };
+
   switch (name) {
     case "bed":
     case "cot": {
-      const w = name === "bed" ? 2 : 1,
-        h = w + 1,
-        c = w === 2 ? "#218688" : rose;
-      legs(w, h, 6);
-      box(0.5 - w, 0.5 - h, w, 0.13, 0, 19, brass, wood, dark);
-      box(0.5 - w, 0.5 - h, w, h, 3, 4, brass);
-      box(0.5 - w, 0.5 - h, w, h, 7, 4, cream, "#ffcf86", "#dd9065");
-      for (let i = 0; i < w; i++) pillow(0.67 - w + i, 0.73 - h, 11, white);
-      box(0.47 - w, 1.42 - h, w + 0.06, h - 0.87, 8, 5, c, c, "#2a4859");
-      for (let i = 0; i < 4; i++)
-        box(
-          0.47 - w,
-          1.42 - h + i * 0.08,
-          w + 0.06,
-          0.05,
-          13,
-          0,
-          i === 1 ? gold : cream,
-        );
-      for (let i = 0; i < w * 3; i++)
-        for (let j = 0; j < (h - 1) * 3 - 1; j++) {
-          const { x, y } = iso(p(0.66 - w + i * 0.33, 1.94 - h + j * 0.31));
-          r(x - 1, y - 13, 3, 1, cream);
-          r(x, y - 14, 1, 3, gold);
-        }
-      break;
-    }
-    case "sofa":
-      legs(3, 1, 4);
-      box(-2.5, -0.5, 3, 1, 3, 6, "#ef995b", rose, dark);
-      box(-2.5, -0.5, 3, 0.25, 8, 12, "#ffae74", "#b8364d", dark);
-      for (let i = -2; i <= 0; i++) {
-        box(i - 0.46, -0.24, 0.92, 0.68, 9, 3, "#ff8571", "#c44850", "#89344a");
-        const { x, y } = iso(p(i, -0.23));
-        oval(x, y - 15, 1, 1, gold);
-        l(x - 6, y - 11, x + 3, y - 7, "#fffaff9c");
-        l(x - 5, y - 12, x + 4, y - 8, "#fffaff66");
-        l(x + 1, y - 17, x + 1, y - 13, "#ffffff8c");
+      const w = name === "bed" ? 2 : 1;
+      const d = name === "bed" ? 3 : 2;
+      const b = box2d(w, d, 10, "#f3ecd8", woodDk);
+      // Wooden headboard
+      outlineBox(b.x0, b.y0 - 6, b.w, 8, wood);
+      r(b.x0 + 2, b.y0 - 5, b.w - 4, 2, woodHi);
+      // Crisp cream pillows
+      for (let i = 0; i < w; i++) {
+        const px = b.x0 + 4 + i * (t - 1);
+        outlineBox(px, b.y0 + 4, t - 8, 12, CREAM);
+        r(px + 2, b.y0 + 13, t - 12, 2, "#cfc3a7");
       }
-      for (const i of [-2.5, 0.27])
-        box(i, -0.3, 0.23, 0.84, 6, 9, "#ff9966", rose, dark);
-      pillow(-2.16, -0.14, 12, gold);
-      r(-8, -18, 7, 3, ink);
-      r(-7, -18, 1, 1, rose);
-      r(-4, -17, 2, 1, cream);
-      break;
-    case "gate":
-      box(0.25, -0.59, 0.17, 1.25, 0, 40, brass, wood, dark);
-      for (const v of [-0.72, 0.55]) {
-        box(0.14, v, 0.36, 0.22, 0, 42, "#ffdb88", "#b45132", "#803433");
-        for (const z of [0, 4, 35, 39])
-          box(0.11, v - 0.04, 0.42, 0.3, z, 2, gold, wood, dark);
-      }
-      box(0.09, -0.76, 0.48, 1.64, 41, 4, gold, rose, wood);
-      box(0.02, -0.8, 0.61, 1.74, 45, 2, "#ffbc54", wood, dark);
-      for (let i = 0; i < 19; i++) {
-        const y = 6 - Math.floor(i / 2);
-        r(i - 5, y - 36, 1, 35, i % 4 === 0 ? wood : dark);
-        for (const j of [4, 16, 20, 33]) r(i - 5, y - j, 1, 1, brass);
-        if (i % 4 === 0) r(i - 5, y - 36, 1, 4, leaf);
-      }
-      for (let i = 0; i < 11; i++) {
-        const y = -34 - i + Math.round(5 * Math.sin((i * Math.PI) / 10));
-        oval(i * 2 - 5, y, 1, 2, i % 3 ? gold : rose);
-        r(i * 2 - 5, y + 2, 1, 3, leaf);
-      }
-      oval(-2, -14, 2, 2, gold);
-      r(-3, -15, 2, 1, white);
-      box(-0.45, -0.35, 0.65, 0.9, 0, 1, teal);
-      break;
-    case "plant":
-      oval(0, 0, 6, 2, dark);
-      r(-5, -9, 11, 9, rose);
-      r(-4, -8, 3, 7, brass);
-      oval(0, -9, 7, 3, gold);
-      oval(0, -9, 6, 2, wood);
-      for (let i = 0; i < 11; i++) {
-        const x = ((i * 7) % 23) - 11,
-          y = -12 - i * 2;
-        l(0, -8, x, y, teal);
-        oval(x, y, 3, 3, i % 2 ? teal : "#417947");
-        l(x - 2, y - 2, x + 2, y, i % 3 ? leaf : "#c3cb50");
-      }
-      break;
-    case "bookcase":
-    case "books":
-    case "rack":
-    case "wardrobe":
-    case "fridge":
-    case "chest":
-    case "counter":
-    case "bench": {
-      const fridge = name === "fridge",
-        shelf = name === "books" || name === "bookcase",
-        rack = name === "rack",
-        cup = name === "wardrobe";
-      const w =
-          fridge || rack || name === "bookcase"
-            ? 1
-            : name === "counter"
-              ? 3
-              : 2,
-        h = fridge || cup ? 33 : shelf ? 23 : rack ? 14 : 10;
-      box(
-        0.5 - w,
-        -0.45,
-        w,
-        0.9,
-        0,
-        h,
-        fridge ? white : cup ? steel : "#d07b43",
-        fridge ? "#89b3af" : cup ? blue : wood,
-        fridge ? teal : cup ? "#303b55" : dark,
-      );
-      for (let i = 0; i < w * 16 - 3; i++) {
-        const x = -16 * w + 3 + i,
-          y = Math.floor(x / 2) + 6;
-        if (shelf || rack) {
-          for (let j = 0; j < (rack ? 2 : 3); j++) {
-            r(x, y - 7 - j * 7, 1, 6, ink);
-            if (rack) {
-              if (i % 6 < 5) {
-                r(x, y - 3 - j * 7, 1, 2, j ? gold : steel);
-                r(x, y - 2 - j * 7, 1, 1, cream);
-              }
-            } else if (i % 4 !== 3)
-              r(
-                x,
-                y - 6 - j * 7 + (i % 2),
-                1,
-                4,
-                [rose, teal, gold, steel, leaf][(Math.floor(i / 4) + j) % 5],
-              );
-          }
-        } else {
-          r(
-            x,
-            y - h + 1,
-            1,
-            h - 2,
-            i % 16 === 14
-              ? dark
-              : fridge
-                ? "#e9ddac"
-                : cup
-                  ? "#668899"
-                  : "#ac5635",
-          );
-          r(x, y - (fridge ? 21 : 6), 1, 1, dark);
-          if (i % 16 === 10) r(x, y - h / 2, 2, 3, gold);
-        }
-      }
-      if (fridge) {
-        r(-14, -27, 4, 3, rose);
-        r(-8, -25, 3, 3, leaf);
-        r(-12, -19, 5, 6, white);
-        r(-11, -20, 2, 2, blue);
-        r(-3, -18, 2, 8, ink);
-      }
-      if (cup) {
-        r(-27, -37, 10, 23, steel);
-        l(-27, -27, -18, -36, white);
-        l(-27, -23, -18, -32, cream);
-        box(-1.25, -0.3, 1, 0.6, 33, 5, rose);
-      }
-      if (name === "counter") {
-        for (const x of [-31, -19, -6, 4]) pot(x, Math.floor(x / 2) - 10);
-        oval(-19, -26, 5, 2, steel);
-        r(-20, -30, 3, 3, ink);
-      }
-      if (name === "chest" || name === "bench") {
-        box(-1.3, -0.25, 0.9, 0.55, h, 2, cream, rose);
-        box(-1.2, -0.25, 0.8, 0.55, h + 2, 2, gold, teal);
-        pot(3, -h);
+      // Blanket quilt (teal for bed, maroon/rose for cot)
+      const qCol = w === 2 ? RUG_TEAL : RUG_PLUM;
+      const qHi = w === 2 ? RUG_TEAL_HI : RUG_PLUM_HI;
+      outlineBox(b.x0 + 1, b.y0 + 18, b.w - 2, b.d - 18, qCol);
+      r(b.x0 + 2, b.y0 + 19, b.w - 4, 4, CREAM); // Folded sheet top edge
+      r(b.x0 + 2, b.y0 + 23, b.w - 4, 2, GOLD);
+      // Subtle quilt stitch lines
+      for (let gy = b.y0 + 30; gy < b.y0 + b.d - 3; gy += 9) {
+        r(b.x0 + 4, gy, b.w - 8, 1, qHi);
       }
       break;
     }
-    case "tv":
-      box(-0.5, -0.46, 1, 0.92, 0, 7, brass);
-      box(-0.02, -0.56, 0.18, 1.12, 7, 17, blue, ink, ink);
-      for (let i = 0; i < 16; i++) {
-        const y = -14 - Math.floor(i / 2);
-        r(i - 8, y, 1, 13, frame ? "#ffbf6c" : "#83ccec");
-        r(i - 8, y + 8, 1, 3, teal);
-        r(i - 8, y + 11, 1, 2, rose);
-        if ((i + frame) % 4) r(i - 8, y + 11, 1, 1, cream);
+
+    case "sofa": {
+      const b = box2d(3, 1, 10, "#c85d52", "#8d3533");
+      // Backrest
+      outlineBox(b.x0, b.y0 - 9, b.w, 10, "#a84440");
+      r(b.x0 + 2, b.y0 - 8, b.w - 4, 3, "#e07b6c");
+      // Three distinct cushions + plastic-wrap sheen hint
+      for (let i = 0; i < 3; i++) {
+        const cx = b.x0 + 4 + i * 21;
+        outlineBox(cx, b.y0 + 2, 20, b.d - 4, "#dc6e5e");
+        r(cx + 2, b.y0 + 4, 14, 1, "rgba(255,255,255,0.45)");
+        r(cx + 4, b.y0 + 5, 10, 1, "rgba(255,255,255,0.22)");
       }
-      oval(0, -13, 2, 3, wood);
-      r(-3, -11, 6, 3, blue);
-      r(8, -10, 1, 1, rose);
+      // Armrests
+      outlineBox(b.x0 - 1, b.y0 - 2, 5, b.d + 2, wood);
+      outlineBox(b.x0 + b.w - 4, b.y0 - 2, 5, b.d + 2, wood);
+      // Golden cushion & tiny black TV remote
+      outlineBox(b.x0 + 6, b.y0 + 3, 9, 8, GOLD);
+      r(b.x0 + 44, b.y0 + 6, 6, 3, OUT);
+      r(b.x0 + 45, b.y0 + 7, 1, 1, ROSE);
       break;
+    }
+
     case "table":
     case "desk": {
-      const w = name === "table" ? 3 : 2,
-        d = w - 1;
-      legs(w, d, 10);
-      box(0.5 - w, 0.5 - d, w, d, 10, 2, "#cf7442");
+      const w = name === "table" ? 3 : 2;
+      const d = name === "table" ? 2 : 1;
+      const b = box2d(w, d, 9, woodHi, wood);
       if (w === 3) {
+        // Dining table steel plates & tiffin vessels
         for (let i = 0; i < 3; i++) {
-          oval(i * 14 - 18, i * 7 - 24, 7, 4, steel);
-          oval(i * 14 - 18, i * 7 - 24, 5, 2, cream);
-          oval(i * 14 - 17, i * 7 - 24, 2, 1, brass);
+          const px = b.x0 + 13 + i * 21;
+          oval(px, b.y0 + 18, 6, 4, OUT);
+          oval(px, b.y0 + 18, 5, 3, STEEL_HI);
+          oval(px, b.y0 + 18, 2, 1, GOLD);
         }
-        pot(5, -19);
-        pot(-25, -18);
+        steelPot(b.x0 + 24, b.y0 + 9);
+        steelPot(b.x0 + 48, b.y0 + 32);
       } else {
-        box(-1.4, -0.28, 0.7, 0.5, 12, 2, cream, rose);
-        r(-5, -25, 14, 10, ink);
-        r(-4, -24, 12, 8, teal);
-        r(-2, -21, 6, 1, cream);
-        box(-0.29, -0.1, 0.76, 0.5, 12, 1, steel);
+        // Study desk with open laptop & notebook
+        outlineBox(b.x0 + 6, b.y0 + 4, 16, 11, "#2a3038");
+        r(b.x0 + 8, b.y0 + 6, 12, 7, "#64b6c4");
+        r(b.x0 + 9, b.y0 + 7, 6, 1, CREAM);
+        outlineBox(b.x0 + 27, b.y0 + 6, 12, 9, CREAM);
+        r(b.x0 + 29, b.y0 + 9, 8, 1, "#5c6873");
+        r(b.x0 + 29, b.y0 + 11, 6, 1, ROSE);
       }
       break;
     }
-    case "stove":
-    case "sink":
-    case "mixer":
-      box(
-        name === "stove" ? -1.5 : -0.48,
-        -0.48,
-        name === "stove" ? 2 : 0.96,
-        0.96,
-        0,
-        11,
-        steel,
-        teal,
-        "#244558",
-      );
-      if (name === "sink") {
-        oval(0, -11, 10, 5, white);
-        oval(0, -11, 8, 4, blue);
-        oval(1, -10, 6, 2, steel);
-        r(6, -24, 2, 11, white);
-        r(0, -24, 7, 2, white);
-        r(0, -24, 2, 5, steel);
-      } else if (name === "mixer") {
-        oval(0, -13, 7, 4, rose);
-        r(-5, -19, 11, 6, cream);
-        r(-2, -16, 4, 2, rose);
-        pot(0, -19);
-        oval(0, -26, 6, 2, ink);
-        r(6, -24, 2, 6, wood);
-      } else {
-        pot(-17, -20);
-        oval(-17, -27, 6, 2, steel);
-        r(-18, -32, 3, 4, ink);
-        r(-29, -26, 7, 2, ink);
-        oval(0, -12, 7, 4, ink);
-        oval(0, -12, 4, 2, rose);
+
+    case "tv": {
+      const b = box2d(1, 1, 8, wood, woodDk);
+      // Wide bezel TV screen facing player
+      outlineBox(b.x0 + 1, b.y0 - 15, b.w - 2, 15, "#23262e");
+      r(b.x0 + 3, b.y0 - 13, b.w - 6, 11, frame ? "#6ec0e6" : "#f5bc66");
+      r(b.x0 + 3, b.y0 - 5, b.w - 6, 3, frame ? "#428b52" : ROSE);
+      r(b.x0 + 4, b.y0 - 12, 4, 2, CREAM);
+      // Red standby LED
+      r(b.x0 + b.w - 4, b.y0 - 2, 2, 1, "#ff4d4d");
+      break;
+    }
+
+    case "wardrobe": {
+      // Classic Indian Godrej steel almirah
+      const b = box2d(2, 1, 22, "#7c94a3", "#566c7a");
+      r(b.x0 + Math.floor(b.w / 2), b.y0 + b.d, 1, 20, OUT);
+      // Mirror inset on left door
+      outlineBox(b.x0 + 5, b.y0 + b.d + 3, 12, 13, "#b7d9e0");
+      line(b.x0 + 7, b.y0 + b.d + 13, b.x0 + 14, b.y0 + b.d + 5, "#ffffff");
+      // Brass handles
+      r(b.x0 + Math.floor(b.w / 2) - 3, b.y0 + b.d + 8, 2, 4, GOLD);
+      r(b.x0 + Math.floor(b.w / 2) + 2, b.y0 + b.d + 8, 2, 4, GOLD);
+      break;
+    }
+
+    case "fridge": {
+      const b = box2d(1, 1, 22, "#e8edf0", "#c9d4db");
+      r(b.x0 + 1, b.y0 + b.d + 9, b.w - 2, 1, STEEL_DK);
+      // Handles & colorful fridge magnets
+      r(b.x0 + b.w - 4, b.y0 + b.d + 3, 2, 4, STEEL_DK);
+      r(b.x0 + b.w - 4, b.y0 + b.d + 12, 2, 5, STEEL_DK);
+      r(b.x0 + 4, b.y0 + b.d + 3, 3, 3, ROSE);
+      r(b.x0 + 9, b.y0 + b.d + 5, 3, 2, GOLD);
+      r(b.x0 + 5, b.y0 + b.d + 13, 4, 5, CREAM);
+      break;
+    }
+
+    case "bookcase":
+    case "books": {
+      const w = name === "books" ? 2 : 1;
+      const b = box2d(w, 1, 16, woodHi, woodDk);
+      for (let sy = 0; sy < 2; sy++) {
+        const yRow = b.y0 + b.d + 2 + sy * 7;
+        r(b.x0 + 2, yRow, b.w - 4, 5, "#2b1c14");
+        for (let bx = b.x0 + 3; bx < b.x0 + b.w - 4; bx += 4) {
+          r(bx, yRow + 1, 3, 4, [ROSE, TEAL, GOLD, "#5a86b8", LEAF_HI][(bx + sy) % 5]);
+        }
       }
       break;
-    case "slippers":
-      for (const x of [-5, 2]) {
-        oval(x, 0, 3, 5, ink);
-        oval(x, -1, 3, 4, blue);
-        l(x - 3, 0, x, -3, white);
-        l(x, -3, x + 3, 0, white);
+    }
+
+    case "rack": {
+      const b = box2d(1, 1, 11, wood, woodDk);
+      for (let row = 0; row < 2; row++) {
+        const ry = b.y0 + b.d + 2 + row * 5;
+        r(b.x0 + 2, ry, b.w - 4, 3, "#301d16");
+        r(b.x0 + 4, ry + 1, 5, 2, row ? GOLD : TEAL);
+        r(b.x0 + 12, ry + 1, 5, 2, row ? ROSE : CREAM);
       }
       break;
-    case "tumbler":
+    }
+
+    case "chest":
+    case "bench": {
+      const b = box2d(2, 1, 9, woodHi, wood);
+      outlineBox(b.x0 + 4, b.y0 + 3, 14, 10, CREAM);
+      r(b.x0 + 6, b.y0 + 5, 10, 2, ROSE);
+      steelPot(b.x0 + 30, b.y0 + 12);
+      break;
+    }
+
+    case "counter": {
+      const b = box2d(3, 1, 12, "#d8dee0", "#7c8d94");
+      steelPot(b.x0 + 12, b.y0 + 12);
+      steelPot(b.x0 + 30, b.y0 + 10);
+      steelPot(b.x0 + 52, b.y0 + 13);
+      break;
+    }
+
+    case "stove": {
+      const b = box2d(2, 1, 11, STEEL, "#4d5c66");
+      // Two gas burners
+      for (const bx of [b.x0 + 12, b.x0 + 32]) {
+        oval(bx, b.y0 + 11, 5, 4, OUT);
+        oval(bx, b.y0 + 11, 3, 2, "#354047");
+      }
+      // Pressure cooker on left burner
+      steelPot(b.x0 + 12, b.y0 + 12);
+      r(b.x0 + 11, b.y0 + 4, 3, 3, OUT);
+      r(b.x0 + 17, b.y0 + 7, 6, 2, OUT);
+      break;
+    }
+
+    case "sink": {
+      const b = box2d(1, 1, 11, "#d9e3e8", "#6f8691");
+      outlineBox(b.x0 + 3, b.y0 + 4, b.w - 6, b.d - 8, "#8fb2c4");
+      r(b.x0 + 6, b.y0 + 7, b.w - 12, 4, "#c5e2f0");
+      // Chrome faucet arc
+      r(b.x0 + 9, b.y0 - 4, 4, 9, STEEL_HI);
+      r(b.x0 + 9, b.y0 - 4, 4, 1, OUT);
+      r(b.x0 + 8, b.y0 + 3, 6, 2, OUT);
+      break;
+    }
+
+    case "mixer": {
+      const b = box2d(1, 1, 10, "#e8dfd5", "#8a7c70");
+      // Classic Indian red/cream mixer base + steel jar
+      outlineBox(b.x0 + 5, b.y0 + 7, 12, 9, ROSE);
+      r(b.x0 + 8, b.y0 + 12, 6, 2, CREAM);
+      steelPot(b.x0 + 11, b.y0 + 7);
+      oval(b.x0 + 11, b.y0 + 1, 4, 2, OUT);
+      break;
+    }
+
+    case "gate": {
+      // Iconic wrought-iron Tamil apartment gate with marigold & mango-leaf toran
+      const x0 = -10,
+        y0 = -28;
+      // Pillars
+      outlineBox(x0 - 4, y0, 7, 42, "#c89f6d");
+      outlineBox(x0 + 17, y0, 7, 42, "#c89f6d");
+      // Iron grille bars
+      for (let gx = x0 + 4; gx < x0 + 17; gx += 4) {
+        r(gx, y0 + 5, 2, 34, "#2d2f36");
+      }
+      // Horizontal latch bars
+      r(x0 + 2, y0 + 10, 16, 2, "#1c1f24");
+      r(x0 + 2, y0 + 26, 16, 2, "#1c1f24");
+      // Brass padlock latch
+      outlineBox(x0 + 8, y0 + 21, 5, 6, GOLD);
+      // Top beam + marigold & mango-leaf festive toran
+      outlineBox(x0 - 5, y0 - 4, 30, 6, wood);
+      for (let i = 0; i < 6; i++) {
+        r(x0 - 2 + i * 5, y0 + 1, 3, 4, LEAF);
+        r(x0 - 1 + i * 5, y0 + 2, 2, 2, i % 2 ? GOLD : ROSE);
+      }
+      break;
+    }
+
+    case "plant": {
+      // Crisp DS Gen 5 potted plant (just like ref #5!)
+      oval(0, 7, 6, 3, OUT);
+      r(-5, 0, 11, 7, "#b8553b");
+      r(-4, 1, 3, 5, "#db7d5a");
+      outlineBox(-6, -2, 13, 3, "#d16c49");
+      oval(-4, -6, 5, 4, OUT);
+      oval(4, -6, 5, 4, OUT);
+      oval(0, -10, 6, 5, OUT);
+      oval(-4, -6, 4, 3, LEAF);
+      oval(4, -6, 4, 3, "#3c7c41");
+      oval(0, -10, 5, 4, LEAF_HI);
+      r(-2, -12, 3, 2, "#a7db76");
+      break;
+    }
+
+    case "slippers": {
+      for (const sx of [-4, 4]) {
+        oval(sx, 2, 3, 5, OUT);
+        oval(sx, 1, 2, 4, "#357894");
+        line(sx - 2, 2, sx, -1, CREAM);
+        line(sx, -1, sx + 2, 2, CREAM);
+      }
+      break;
+    }
+
+    case "lunchbox": {
+      oval(0, 4, 7, 3, OUT);
+      outlineBox(-6, -3, 13, 7, STEEL);
+      r(-5, -1, 11, 2, STEEL_HI);
+      outlineBox(-6, -7, 13, 5, ROSE);
+      r(-2, -9, 5, 2, GOLD);
+      break;
+    }
+
+    case "tumbler": {
       if (frame) {
-        r(-5, -5, 10, 5, steel);
-        r(-5, -4, 10, 2, cream);
-        oval(5, -3, 2, 3, blue);
-      } else pot(0, -1);
-      break;
-    case "lunchbox":
-      oval(0, 0, 8, 4, ink);
-      r(-7, -6, 15, 6, steel);
-      r(-7, -3, 15, 2, cream);
-      oval(0, -6, 8, 4, rose);
-      oval(0, -7, 6, 2, gold);
-      r(-1, -9, 4, 2, wood);
-      break;
-  }
-  return canvas;
-}
-export function person(id: string, f: number, back: boolean) {
-  const { canvas, r, l, oval } = pen(48, 56, 24, 50);
-  const girl = ["amma", "chithi", "sibling"].includes(id),
-    sari = girl && id !== "sibling",
-    dad = id === "appa",
-    hero = id === "student";
-  const skin = "#bf623a",
-    lit = "#f29352",
-    hair = "#27192e",
-    shirt = hero
-      ? "#ffac24"
-      : dad
-        ? "#fff3cf"
-        : id === "amma"
-          ? "#e73558"
-          : id === "sibling"
-            ? "#32c8ae"
-            : "#994dab",
-    shade = hero ? "#c75028" : dad ? "#dca972" : sari ? "#942552" : teal;
-  const step = f === 1 ? 2 : f === 2 ? -2 : 0,
-    y = f === 3 ? 5 : step ? 1 : 0;
-  oval(0, 0, 9, 3, "#36183066");
-  for (const i of [-1, 1]) {
-    const x = i * 4 + step * i;
-    r(x - 2, -11 + y, 5, 11 - y, hair);
-    r(x - 1, -10 + y, 3, 8 - y, dad ? cream : "#476285");
-    if (hero) for (let j = -9 + y; j < -2; j += 3) r(x - 1, j, 3, 1, steel);
-    r(x - 2, -2, 6, 2, hair);
-    r(x - 1, -2, 4, 1, skin);
-  }
-  if (sari || dad) {
-    r(-7, -12 + y, 14, 11 - y, hair);
-    r(-6, -11 + y, 12, 9 - y, sari ? shade : cream);
-    r(-6, -4, 12, 1, gold);
-    r(-3, -10 + y, 2, 6 - y, sari ? shirt : steel);
-  }
-  oval(0, -15 + y, 7, 7, hair);
-  r(-6, -19 + y, 12, 10, shade);
-  r(-3, -18 + y, 8, 8, shirt);
-  for (const i of [-1, 1]) {
-    const x = i * 7 - step;
-    r(x - 2, -18 + y, 5, 9, hair);
-    r(x - 1, -17 + y, 3, 5, shirt);
-    r(x - 1, -12 + y, 3, 3, lit);
-    if (girl) r(x - 1, -11 + y, 3, 1, gold);
-  }
-  if (sari) {
-    for (let j = 0; j < 4; j++)
-      l(5 - j, -18 + y, -4 - j, -9 + y, j === 0 ? gold : teal);
-  } else {
-    r(0, -18 + y, 1, 8, shade);
-    r(1, -15 + y, 1, 1, cream);
-    r(3, -16 + y, 2, 2, cream);
-  }
-  const t = -27 + y;
-  if (girl) oval(-7, t - 4, 4, 5, hair);
-  oval(0, t, 9, 9, hair);
-  oval(0, t + 2, 8, 7, hair);
-  oval(1, t + 2, 7, 6, skin);
-  r(-3, t - 1, 11, 7, lit);
-  oval(-6, t + 3, 2, 2, skin);
-  oval(-2, t - 5, 7, 4, hair);
-  oval(4, t - 5, 4, 3, hair);
-  r(-7, t - 4, 3, 7, hair);
-  if (!girl && !dad) {
-    r(-6, t - 10, 5, 3, hair);
-    r(-2, t - 11, 4, 4, hair);
-    r(5, t - 8, 3, 4, hair);
-  }
-  l(-6, t - 5, -2, t - 7, "#553048");
-  r(0, t - 7, 3, 1, "#553048");
-  if (back) {
-    oval(0, t, 8, 7, hair);
-    if (girl) {
-      r(-4, t + 4, 6, 11, hair);
-      r(-4, t + 12, 6, 2, rose);
-    }
-  } else {
-    for (const x of [-2, 5]) {
-      r(x, t + 1, 2, f === 4 ? 1 : 3, hair);
-      if (f !== 4) r(x, t + 1, 1, 1, whitePixel);
-      if (dad) {
-        r(x - 1, t, 5, 1, hair);
-        r(x - 1, t + 4, 5, 1, hair);
-        r(x - 1, t, 1, 4, hair);
+        // Knocked sideways on the floor
+        outlineBox(-5, -2, 10, 6, STEEL);
+        r(-4, -1, 8, 2, STEEL_HI);
+        oval(5, 1, 2, 3, STEEL_DK);
+      } else {
+        // Upright gleaming steel tumbler
+        steelPot(0, 2);
       }
+      break;
     }
-    r(1, t + 5, 3, 1, wood);
+  }
+
+  return canvas;
+}
+
+// Crisp DS Gen 5 (Pokémon B&W) chibi character sprites — 4 directions x walk/crouch/blink.
+// Canvas kept 48x56 centered at (24,50) to preserve crisp depth & existing draw hooks.
+export function person(id: string, f: number, back: boolean) {
+  const { canvas, r, oval } = makeCanvas(48, 56, 24, 50);
+
+  const hero = id === "student";
+  const dad = id === "appa";
+  const amma = id === "amma";
+  const sibling = id === "sibling";
+  const chithi = id === "chithi";
+  const female = amma || sibling || chithi;
+  const sari = amma || chithi;
+
+  const skin = "#cf8258";
+  const skinHi = "#e8a376";
+  const hair = dad ? "#332e33" : "#1f1921";
+  const hairHi = dad ? "#7c777f" : "#3d3342";
+
+  const shirt = hero
+    ? "#3673b0"
+    : dad
+      ? "#efe4c6"
+      : amma
+        ? "#8f2238"
+        : sibling
+          ? "#3b8c82"
+          : "#7a233d";
+  const shirtShade = hero
+    ? "#224a78"
+    : dad
+      ? "#cbb992"
+      : amma
+        ? "#611324"
+        : sibling
+          ? "#245d56"
+          : "#521327";
+  const accent = sari ? GOLD : hero ? "#f2ebd4" : dad ? "#6b5442" : "#e8a845";
+  const pants = dad ? "#54473e" : hero ? "#2c3442" : "#38485c";
+
+  // Walk cycle bob & alternating leg swing (frames: 0 idle, 1 left, 2 right, 3 crouch, 4 blink)
+  const stepL = f === 1 ? -2 : f === 2 ? 2 : 0;
+  const stepR = -stepL;
+  const crouchY = f === 3 ? 4 : 0;
+  const bob = f === 1 || f === 2 ? -1 : 0;
+  const by = crouchY + bob;
+
+  // Crisp oval contact shadow directly beneath feet
+  oval(0, 0, 8, 3, "rgba(18, 12, 16, 0.34)");
+
+  // Feet / Legs
+  if (sari) {
+    // Draped saree skirt
+    r(-7, -9 + by, 14, 8 - crouchY, OUT);
+    r(-6, -8 + by, 12, 6 - crouchY, shirtShade);
+    r(-6, -3 + by, 12, 2, GOLD); // Zari bottom border
+    r(-5, -1, 4, 2, OUT);
+    r(1, -1, 4, 2, OUT);
+  } else {
+    // Two distinct animated chibi legs
+    r(-6, -7 + by + Math.max(0, stepL), 5, 6 - Math.max(0, stepL), OUT);
+    r(-5, -6 + by + Math.max(0, stepL), 3, 4 - Math.max(0, stepL), pants);
+    r(1, -7 + by + Math.max(0, stepR), 5, 6 - Math.max(0, stepR), OUT);
+    r(2, -6 + by + Math.max(0, stepR), 3, 4 - Math.max(0, stepR), pants);
+    // Shoes / feet
+    r(-6, -2 + Math.min(0, stepL), 5, 2, OUT);
+    r(-5, -2 + Math.min(0, stepL), 3, 1, hero ? "#d64e45" : "#403530");
+    r(1, -2 + Math.min(0, stepR), 5, 2, OUT);
+    r(2, -2 + Math.min(0, stepR), 3, 1, hero ? "#d64e45" : "#403530");
+  }
+
+  // Torso (compact chibi proportions ~1:1 head to body!)
+  r(-7, -16 + by, 14, 10, OUT);
+  r(-6, -15 + by, 12, 8, shirt);
+  r(-6, -15 + by, 3, 8, shirtShade);
+  r(3, -15 + by, 3, 8, shirtShade);
+
+  // Arms swinging opposite stride
+  r(-9, -15 + by - Math.sign(stepL), 3, 7, OUT);
+  r(-8, -14 + by - Math.sign(stepL), 2, 4, shirt);
+  r(-8, -10 + by - Math.sign(stepL), 2, 2, skin);
+  r(6, -15 + by - Math.sign(stepR), 3, 7, OUT);
+  r(6, -14 + by - Math.sign(stepR), 2, 4, shirt);
+  r(6, -10 + by - Math.sign(stepR), 2, 2, skin);
+
+  // Outfit signature details
+  if (hero) {
+    // Hoodie/pyjama centre zip + tiny satchel strap
+    r(-1, -15 + by, 2, 7, accent);
+    r(-5, -14 + by, 10, 1, "#2a5d91");
+  } else if (sari) {
+    // Diagonal gold-bordered pallu sash
+    r(-5, -15 + by, 3, 2, accent);
+    r(-2, -13 + by, 3, 2, accent);
+    r(1, -11 + by, 3, 2, accent);
+  } else if (dad) {
+    // Shirt collar & pocket
+    r(-2, -15 + by, 4, 2, "#cfc0a0");
+    r(2, -13 + by, 3, 3, shirtShade);
+  } else if (sibling) {
+    // Casual tee neck ring
+    r(-3, -15 + by, 6, 1, CREAM);
+  }
+
+  // Head (Big expressive DS Gen 5 chibi head — ~16x15 inside outline!)
+  const hy = -29 + by;
+  // Hair outer silhouette
+  oval(0, hy + 5, 9, 8, OUT);
+  oval(0, hy + 6, 8, 6, hair);
+  // Face skin
+  if (!back) {
+    oval(0, hy + 7, 6, 5, skin);
+    r(-4, hy + 4, 8, 5, skinHi);
+  } else {
+    oval(0, hy + 6, 7, 6, hair);
+    r(-4, hy + 2, 8, 2, hairHi);
+  }
+
+  // Hair crown & iconic silhouette per character
+  oval(0, hy + 1, 8, 4, OUT);
+  oval(0, hy + 2, 7, 3, hair);
+  r(-4, hy + 1, 5, 1, hairHi);
+  r(-7, hy + 3, 2, 5, hair);
+  r(5, hy + 3, 2, 5, hair);
+
+  if (hero) {
+    // Messy student tufts + cool spiky hair fringe
+    r(-6, hy - 1, 3, 3, OUT);
+    r(-5, hy, 2, 2, hair);
+    r(3, hy - 1, 3, 3, OUT);
+    r(3, hy, 2, 2, hair);
+    r(-2, hy + 2, 4, 2, hair);
+  } else if (amma) {
+    // Hair bun + white jasmine (mallipoo) flowers on side!
+    oval(7, hy + 6, 3, 3, OUT);
+    oval(7, hy + 6, 2, 2, CREAM);
+    r(6, hy + 4, 2, 2, CREAM);
+    r(6, hy + 8, 2, 2, "#ede4cc");
+  } else if (sibling) {
+    // Side ponytail peeking out
+    r(6, hy + 4, 4, 7, OUT);
+    r(7, hy + 5, 2, 5, hair);
+  } else if (chithi) {
+    // Gold jhumka earrings peeking under hair
+    r(-7, hy + 9, 2, 3, GOLD);
+    r(5, hy + 9, 2, 3, GOLD);
+  }
+
+  // Eyes & Face details (front-facing)
+  if (!back) {
+    const blink = f === 4;
+    if (blink) {
+      r(-4, hy + 7, 2, 1, OUT);
+      r(2, hy + 7, 2, 1, OUT);
+    } else {
+      // Crisp vertical DS-style eyes with 1px white catchlight
+      r(-4, hy + 6, 2, 3, OUT);
+      r(-4, hy + 6, 1, 1, "#ffffff");
+      r(2, hy + 6, 2, 3, OUT);
+      r(2, hy + 6, 1, 1, "#ffffff");
+    }
+
     if (dad) {
-      r(-1, t + 5, 7, 2, hair);
-      r(1, t + 1, 3, 1, hair);
+      // Rectangular reading glasses + neat Tamil moustache
+      r(-5, hy + 5, 4, 1, "#5c524b");
+      r(1, hy + 5, 4, 1, "#5c524b");
+      r(-1, hy + 6, 2, 1, "#5c524b");
+      r(-3, hy + 10, 6, 1, OUT);
+    } else if (amma || chithi) {
+      // Small maroon bindi
+      r(0, hy + 4, 1, 1, ROSE);
+    } else if (sibling) {
+      // Subtle smug smirk
+      r(-1, hy + 10, 3, 1, "#70352e");
+      r(2, hy + 9, 1, 1, "#70352e");
     }
-    if (girl) {
-      r(2, t - 1, 1, 2, rose);
-      r(-7, t + 5, 2, 2, gold);
-      if (sari) for (let j = 0; j < 4; j++) oval(-9, t + j * 2, 1, 1, cream);
-    }
+  } else if (female) {
+    // Back hair bun / ribbon detail
+    oval(0, hy + 8, 4, 3, OUT);
+    oval(0, hy + 8, 3, 2, amma ? CREAM : hair);
   }
+
   return canvas;
 }
-const whitePixel = "#fffadb";
+
 export function fanArt(frame: number) {
-  const { canvas, poly, oval, r } = pen(80, 64, 40, 40);
-  r(-1, -19, 3, 20, dark);
+  const { canvas, r, oval } = makeCanvas(64, 64, 32, 32);
+  // Subtle rotating ceiling fan shadow silhouette in 2.5D top-down
   for (let i = 0; i < 3; i++) {
-    const t = (i * 2 * Math.PI) / 3 + (frame * Math.PI) / 12;
-    const v = (x: number, y: number): Pair => [
-      x * Math.cos(t) - y * Math.sin(t),
-      (x * Math.sin(t) + y * Math.cos(t)) * 0.5,
-    ];
-    poly(wood, v(2, -2), v(27, -4), v(30, 3), v(2, 2));
-    poly(brassFan, v(4, -2), v(27, -4), v(27, -2), v(4, 0));
+    const a = (i * 2 * Math.PI) / 3 + (frame * Math.PI) / 12;
+    for (let d = 5; d <= 22; d += 2) {
+      const bx = Math.round(Math.cos(a) * d);
+      const by = Math.round(Math.sin(a) * d);
+      r(bx - 1, by - 1, 3, 3, "rgba(28, 18, 22, 0.16)");
+    }
   }
-  oval(0, 0, 6, 4, dark);
-  oval(0, 1, 5, 2, gold);
+  oval(0, 0, 3, 3, "rgba(28, 18, 22, 0.2)");
   return canvas;
 }
-const brassFan = "#db8545";

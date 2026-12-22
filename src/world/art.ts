@@ -343,12 +343,8 @@ export function floorArt() {
   r(-half - 4, mapH - half, mapW + 8, 5, OUT);
   r(-half - 3, mapH - half + 1, mapW + 6, 3, TRIM_TOP);
 
-  // Soft floor contact shadows beneath furniture footprints
-  for (const [, fx, fy, fw = 1, fh = 1] of furniture) {
-    const sx = (fx - fw + 0.5) * TILE + 2;
-    const sy = (fy - fh + 0.5) * TILE + 3;
-    r(sx, sy, fw * TILE - 1, fh * TILE - 1, SHADOW);
-  }
+  // Soft subtle floor shadows only under small open pickups (props carry their own pixel shading)
+  // (Legacy flat grey furniture shadow rectangles removed for clean DS Gen 5 look.)
 
   // Warm 5:30 PM sunlight shafts from north barred windows
   for (const wx of [3 * TILE, 12 * TILE, 20 * TILE]) {

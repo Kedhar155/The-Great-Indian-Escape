@@ -83,29 +83,101 @@ export class Apartment extends Phaser.Scene {
       .setOrigin(0.5, 112 / 144)
       .setDepth(q.y + 1);
   };
+  preload() {
+    for (const id of ["student", "amma", "appa", "sibling", "chithi"]) {
+      this.load.spritesheet(`sheet_${id}`, `/world/sprites/${id}.png`, {
+        frameWidth: 48,
+        frameHeight: 56,
+      });
+    }
+    for (const prop of [
+      "bed",
+      "desk",
+      "plant",
+      "bookcase",
+      "wardrobe",
+      "fridge",
+      "sofa",
+      "tv",
+      "table",
+      "sink",
+      "mixer",
+      "stove",
+      "gate",
+      "slippers",
+      "lunchbox",
+      "tumbler",
+    ]) {
+      this.load.image(`prop_${prop}`, `/world/props/${prop}.png`);
+    }
+  }
   create() {
     const texture = (name: string, c: HTMLCanvasElement) => {
       this.textures.addCanvas(name, c);
     };
+    const propTextureMap: Record<string, { tex: string; sx?: number; sy?: number }> = {
+      bed: { tex: "prop_bed" },
+      cot: { tex: "prop_bed", sx: 0.62, sy: 0.7 },
+      desk: { tex: "prop_desk" },
+      chest: { tex: "prop_desk", sx: 0.92, sy: 0.82 },
+      bench: { tex: "prop_desk", sx: 0.92, sy: 0.78 },
+      rack: { tex: "prop_bookcase", sx: 0.85, sy: 0.72 },
+      plant: { tex: "prop_plant" },
+      bookcase: { tex: "prop_bookcase" },
+      books: { tex: "prop_bookcase", sx: 1.35, sy: 0.95 },
+      wardrobe: { tex: "prop_wardrobe" },
+      fridge: { tex: "prop_fridge" },
+      counter: { tex: "prop_sink", sx: 1.65, sy: 0.95 },
+      sofa: { tex: "prop_sofa" },
+      tv: { tex: "prop_tv" },
+      table: { tex: "prop_table" },
+      sink: { tex: "prop_sink" },
+      mixer: { tex: "prop_mixer" },
+      stove: { tex: "prop_stove" },
+      gate: { tex: "prop_gate" },
+    };
     texture("home", floorArt());
     this.add.image(-40, -72, "home").setOrigin(0).setDepth(-100);
-    for (const [key, x, y] of furniture) {
-      if (!this.textures.exists(key)) texture(key, objectArt(key));
-      const q = iso(p(x, y));
-      const sprite = this.add
-        .image(q.x, q.y, key)
-        .setOrigin(72 / 104, 88 / 112)
-        .setDepth(q.y + 1);
+    for (const [key, x, y, w = 1, h = 1] of furniture) {
+      const mapped = propTextureMap[key];
+      let sprite: Image;
+      if (mapped && this.textures.exists(mapped.tex)) {
+        const cx = (x - (w - 1) / 2) * 24;
+        const by = (y + 0.5) * 24 + 2;
+        sprite = this.add
+          .image(cx, by, mapped.tex)
+          .setOrigin(0.5, 1)
+          .setScale(mapped.sx ?? 1, mapped.sy ?? 1)
+          .setDepth(by - 2);
+      } else {
+        if (!this.textures.exists(key)) texture(key, objectArt(key));
+        const q = iso(p(x, y));
+        sprite = this.add
+          .image(q.x, q.y, key)
+          .setOrigin(72 / 104, 88 / 112)
+          .setDepth(q.y + 1);
+      }
       this.solids.push({ sprite, pos: p(x, y) });
       this.objects.set(key, sprite);
     }
     for (const key of ["slippers", "lunchbox", "tumbler"] as const) {
-      texture(key, objectArt(key));
+      const propKey = `prop_${key}`;
       const q = iso(grid.objects[key]!);
-      const sprite = this.add
-        .image(q.x, q.y, key)
-        .setOrigin(72 / 104, 88 / 112)
-        .setDepth(q.y + 1);
+      let sprite: Image;
+      if (this.textures.exists(propKey)) {
+        const scale = key === "tumbler" ? 0.56 : key === "lunchbox" ? 0.64 : 0.72;
+        sprite = this.add
+          .image(q.x, q.y + 6, propKey)
+          .setOrigin(0.5, 1)
+          .setScale(scale)
+          .setDepth(q.y + 1);
+      } else {
+        texture(key, objectArt(key));
+        sprite = this.add
+          .image(q.x, q.y, key)
+          .setOrigin(72 / 104, 88 / 112)
+          .setDepth(q.y + 1);
+      }
       this.objects.set(key, sprite);
     }
     texture("down", objectArt("tumbler", 1));
@@ -343,22 +415,21 @@ export class Apartment extends Phaser.Scene {
     this.objects.get("slippers")!.setVisible(!items.includes("slippers"));
     const cup = this.objects.get("tumbler")!,
       tv = this.objects.get("tv")!;
-    const cupBaseY = iso(grid.objects.tumbler!).y;
+    const cupBaseY = iso(grid.objects.tumbler!).y + 8;
     const impact = this.rings.find((a) => a.loud);
     const slow = impact && t - impact.time < 0.55;
     if (!this.paused && v?.phase === "playing")
       this.stride += dt * (slow ? 2 : this.gait === "run" ? 11 : 7);
     cup
-      .setDepth(slow ? 650 : cupBaseY + 1)
-      .setTexture(this.fallen ? "down" : "tumbler")
-      .setAngle(slow ? (t - impact.time) * 650 : 0)
+      .setDepth(slow ? 650 : cupBaseY)
+      .setAngle(slow ? (t - impact.time) * 650 : this.fallen ? 85 : 0)
       .setY(
         cupBaseY - (slow ? Math.sin(((t - impact.time) * Math.PI) / 0.55) * 14 : 0),
       );
-    tv.setTexture(Math.floor(t * 2) % 2 ? "tv" : "news");
+    tv.setTint(Math.floor(t * 2) % 2 ? 0xffffff : 0xfff3de);
     this.fan
       .setTexture("fan" + (Math.floor(t * 10) % 8))
-      .setAlpha(Math.hypot(q.x - 9 * 24, q.y - 10 * 24) < 38 ? 0.25 : 0.7);
+      .setAlpha(0.32);
     for (const { sprite } of this.solids)
       sprite.setAlpha(
         Math.abs(sprite.x - q.x) < 18 && sprite.y > q.y && sprite.y - q.y < 30
@@ -389,21 +460,41 @@ export class Apartment extends Phaser.Scene {
     }
     for (const image of this.people.values()) image.setVisible(false);
     const actor = (id: string, pos: Point, d: Point, walking: boolean) => {
-      const a = iso(pos),
-        back = d.y < -0.25 && Math.abs(d.y) >= Math.abs(d.x) * 0.7;
-      const f =
-        id === "student" && this.held.has("KeyC")
-          ? 3
-          : walking
-            ? 1 + (Math.floor(this.stride) % 2)
-            : t % 3.6 < 0.13
-              ? 4
-              : 0;
-      const key = id + f + back;
+      const a = iso(pos);
+      const sheetKey = `sheet_${id}`;
+      const hasSheet = this.textures.exists(sheetKey);
       let sprite = this.people.get(id);
       if (!sprite) {
-        sprite = this.add.image(0, 0, key).setOrigin(0.5, 50 / 56);
+        sprite = this.add
+          .image(0, 0, hasSheet ? sheetKey : `${id}0false`, 0)
+          .setOrigin(0.5, 51 / 56);
         this.people.set(id, sprite);
+      }
+      if (hasSheet) {
+        // 4x4 DS Gen 5 directional row: 0=Down, 1=Left, 2=Right, 3=Up
+        let row = 0;
+        if (Math.abs(d.x) > Math.abs(d.y)) {
+          row = d.x < 0 ? 1 : 2;
+        } else {
+          row = d.y < 0 ? 3 : 0;
+        }
+        const col = walking ? Math.floor(this.stride) % 4 : 0;
+        const crouching = id === "student" && this.held.has("KeyC");
+        sprite
+          .setTexture(sheetKey, row * 4 + col)
+          .setFlipX(false)
+          .setScale(1, crouching ? 0.86 : 1);
+      } else {
+        const back = d.y < -0.25 && Math.abs(d.y) >= Math.abs(d.x) * 0.7;
+        const f =
+          id === "student" && this.held.has("KeyC")
+            ? 3
+            : walking
+              ? 1 + (Math.floor(this.stride) % 2)
+              : t % 3.6 < 0.13
+                ? 4
+                : 0;
+        sprite.setTexture(id + f + back).setFlipX(d.x < -0.2).setScale(1, 1);
       }
       sprite
         .setAlpha(
@@ -411,14 +502,12 @@ export class Apartment extends Phaser.Scene {
             Math.abs(a.x - q.x) < 14 &&
             a.y >= q.y &&
             a.y - q.y < 26
-            ? 0.58
+            ? 0.65
             : 1,
         )
-        .setTexture(key)
         .setVisible(true)
         .setPosition(Math.round(a.x), Math.round(a.y))
-        .setFlipX(d.x < -0.2)
-        .setDepth(a.y + 2);
+        .setDepth(a.y + 4);
     };
     for (const o of v?.actors ?? []) {
       const a = iso(o.pos),

@@ -1,17 +1,22 @@
 import type { Config, Frame, Grid, View } from "../shared/types";
+import type { Config as V2Config } from "../shared/v2";
 import { directorObjective, processDirector } from "./director";
 import { advanceWorld } from "./physical";
 import { choose, interact, resolve } from "./rules";
 import { createState, snapshot } from "./state";
+import { createV2Sim } from "./v2/index";
 
 export function createSim(
-  config: Config,
+  config: Config | V2Config,
   grid: Grid,
 ): {
   step(frame: Frame): View;
   dispose(): void;
 } {
-  const state = createState(config, grid.spawn);
+  if (grid.house) {
+    return createV2Sim(config as V2Config, grid);
+  }
+  const state = createState(config as Config, grid.spawn);
   let current = snapshot(state.view);
   let disposed = false;
 
